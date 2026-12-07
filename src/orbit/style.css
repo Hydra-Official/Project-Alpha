@@ -1,0 +1,100 @@
+/* Values follow src/renderer/style.css. Loaded above the user's GTK theme. */
+window.orbit, window.orbit > * { background: none; box-shadow: none; }
+window.orbit * { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #e1eeeb; font-size: 13px; }
+window.orbit button { background: none; border: none; box-shadow: none; outline: none; min-height: 0; min-width: 0; padding: 0; margin: 0; text-shadow: none; -gtk-icon-shadow: none; }
+
+/* Toolbar: 132x40 rounded bar; a 32x6 quota bar while resting. */
+window.orbit .toolbar { background: none; padding: 4px; }  /* the drawn bar behind it is the background */
+window.orbit .toolbar button { min-width: 40px; min-height: 30px; border-radius: 15px; transition: background 160ms ease; }
+window.orbit .toolbar button:hover { background: #ffffff0c; }
+window.orbit .toolbar button image { -gtk-icon-size: 19px; }
+window.orbit .badge { background: #54b879; color: #fff; font-size: 9px; font-weight: 700; border: 2px solid #242022; border-radius: 10px; min-width: 13px; min-height: 13px; padding: 0 2px; }
+window.orbit .usage-strip { min-height: 6px; border-radius: 12px; background: #eeeeee; }
+window.orbit .usage-strip.claude { background: #ee9877; }
+window.orbit .usage-strip.antigravity { background: #8bdba4; }
+
+/* Task cards. */
+window.orbit .panel { padding: 0 12px; }
+window.orbit .panel scrolledwindow, window.orbit .panel scrolledwindow > viewport { background: none; }
+window.orbit .card { border-radius: 24px; padding: 8px 8px 12px 16px; min-height: 58px; background: #303030; }
+window.orbit .card.claude { background: #b85f3d; }
+window.orbit .card.codex-desktop { background: #626262; }
+window.orbit .card.codex-cli { background: #303030; }
+window.orbit .card.agy { background: #286b40; }
+window.orbit .card + .card { margin-top: 8px; }
+window.orbit .card .state { font-size: 9px; font-weight: 600; color: #fff; letter-spacing: 0.4px; min-height: 20px; }
+window.orbit .card .dismiss { min-width: 20px; min-height: 20px; border-radius: 10px; background: #00000022; color: #ffffffb0; font-size: 14px; }
+window.orbit .card .dismiss:hover { background: #ffffff20; color: #fff; }
+window.orbit .card .card-title { font-size: 12px; font-weight: 600; color: #fff; margin-right: 24px; }
+window.orbit .card .task-activity { font-size: 11px; color: #ffffffaa; margin-right: 24px; margin-top: 1px; }
+/* Cards behind the front one, drawn as inset layers tucked under it (generated). */
+window.orbit .card.under1 { margin-bottom: 7px; }
+window.orbit .card.under2 { margin-bottom: 14px; }
+window.orbit .card.under-claude { box-shadow: 0 13px 0 -6px alpha(#b85f3d, .8); }
+window.orbit .card.under-claude-claude { box-shadow: 0 13px 0 -6px alpha(#b85f3d, .8), 0 26px 0 -12px alpha(#b85f3d, .6); }
+window.orbit .card.under-claude-codex-desktop { box-shadow: 0 13px 0 -6px alpha(#b85f3d, .8), 0 26px 0 -12px alpha(#626262, .6); }
+window.orbit .card.under-claude-codex-cli { box-shadow: 0 13px 0 -6px alpha(#b85f3d, .8), 0 26px 0 -12px alpha(#303030, .6); }
+window.orbit .card.under-claude-agy { box-shadow: 0 13px 0 -6px alpha(#b85f3d, .8), 0 26px 0 -12px alpha(#286b40, .6); }
+window.orbit .card.under-codex-desktop { box-shadow: 0 13px 0 -6px alpha(#626262, .8); }
+window.orbit .card.under-codex-desktop-claude { box-shadow: 0 13px 0 -6px alpha(#626262, .8), 0 26px 0 -12px alpha(#b85f3d, .6); }
+window.orbit .card.under-codex-desktop-codex-desktop { box-shadow: 0 13px 0 -6px alpha(#626262, .8), 0 26px 0 -12px alpha(#626262, .6); }
+window.orbit .card.under-codex-desktop-codex-cli { box-shadow: 0 13px 0 -6px alpha(#626262, .8), 0 26px 0 -12px alpha(#303030, .6); }
+window.orbit .card.under-codex-desktop-agy { box-shadow: 0 13px 0 -6px alpha(#626262, .8), 0 26px 0 -12px alpha(#286b40, .6); }
+window.orbit .card.under-codex-cli { box-shadow: 0 13px 0 -6px alpha(#303030, .8); }
+window.orbit .card.under-codex-cli-claude { box-shadow: 0 13px 0 -6px alpha(#303030, .8), 0 26px 0 -12px alpha(#b85f3d, .6); }
+window.orbit .card.under-codex-cli-codex-desktop { box-shadow: 0 13px 0 -6px alpha(#303030, .8), 0 26px 0 -12px alpha(#626262, .6); }
+window.orbit .card.under-codex-cli-codex-cli { box-shadow: 0 13px 0 -6px alpha(#303030, .8), 0 26px 0 -12px alpha(#303030, .6); }
+window.orbit .card.under-codex-cli-agy { box-shadow: 0 13px 0 -6px alpha(#303030, .8), 0 26px 0 -12px alpha(#286b40, .6); }
+window.orbit .card.under-agy { box-shadow: 0 13px 0 -6px alpha(#286b40, .8); }
+window.orbit .card.under-agy-claude { box-shadow: 0 13px 0 -6px alpha(#286b40, .8), 0 26px 0 -12px alpha(#b85f3d, .6); }
+window.orbit .card.under-agy-codex-desktop { box-shadow: 0 13px 0 -6px alpha(#286b40, .8), 0 26px 0 -12px alpha(#626262, .6); }
+window.orbit .card.under-agy-codex-cli { box-shadow: 0 13px 0 -6px alpha(#286b40, .8), 0 26px 0 -12px alpha(#303030, .6); }
+window.orbit .card.under-agy-agy { box-shadow: 0 13px 0 -6px alpha(#286b40, .8), 0 26px 0 -12px alpha(#286b40, .6); }
+window.orbit .empty { background: #252525; border-radius: 22px; padding: 18px; color: #ddd; font-size: 12px; }
+
+/* Usage cards. */
+window.orbit .usage-card { background: #302e32; border: 1px solid #ffffff0e; border-radius: 16px; padding: 12px 14px; margin-bottom: 7px; }
+window.orbit .usage-name { font-size: 12px; font-weight: 600; color: #eee; margin-bottom: 3px; }
+window.orbit .usage-card.claude .usage-name { color: #ee9877; }
+window.orbit .usage-card.agy .usage-name { color: #8bdba4; }
+window.orbit .usage-indicator { color: #a49aa9; font-size: 12px; }
+window.orbit .usage-reset { color: #7d7584; font-size: 10px; margin-top: 3px; font-feature-settings: "tnum"; }
+window.orbit .usage-note { color: #938a99; font-size: 11px; }
+window.orbit .usage-row { margin: 6px 0 4px; }
+window.orbit .usage-row label { font-size: 11px; color: #aaa4ae; }
+window.orbit .usage-row .usage-value { font-size: 12px; font-weight: 600; color: #eee; min-width: 36px; font-feature-settings: "tnum"; }
+window.orbit .usage-eye { min-width: 25px; min-height: 25px; border-radius: 13px; }
+window.orbit .usage-eye image { -gtk-icon-size: 17px; }
+window.orbit .usage-eye:hover, window.orbit .usage-eye.selected { background: #ffffff14; }
+window.orbit .usage-meter { margin: 4px 0; }
+
+/* Composer. */
+window.orbit .composer { background: #242326; border: 1px solid #ffffff18; border-radius: 20px; padding: 14px; }
+window.orbit .composer textview, window.orbit .composer textview text { background: none; color: #f4f1f3; font-size: 13px; }
+window.orbit .composer .placeholder { color: #98939d; font-size: 13px; }
+window.orbit .pill { min-height: 0; }
+window.orbit .pill > button { background: #363338; border: 1px solid #ffffff14; border-radius: 10px; padding: 7px 8px; min-height: 0; }
+window.orbit .pill > button label { font-size: 10px; color: #e6e1e9; }
+window.orbit .pill > button:hover { background: #403c42; }
+window.orbit .send { min-width: 30px; min-height: 30px; border-radius: 11px; background: #c1dbc9; }
+window.orbit .send:hover { background: #d5ecdc; }
+window.orbit .send:disabled { background: #535158; }
+window.orbit .send image { -gtk-icon-size: 18px; }
+popover.pill-popover > contents { background: #302d33; border: 1px solid #ffffff20; border-radius: 12px; padding: 5px; box-shadow: 0 6px 16px #0006; }
+popover.pill-popover .pill-item { background: none; border: none; box-shadow: none; border-radius: 8px; padding: 9px 12px; min-height: 0; }
+popover.pill-popover .pill-item label { font-size: 11px; color: #e6e1e9; }
+popover.pill-popover .pill-item:hover, popover.pill-popover .pill-item.selected { background: #51484c; }
+popover.pill-popover .pill-item.h-claude label { color: #ee9877; }
+popover.pill-popover .pill-item.h-codex-cli label { color: #aaaaaa; }
+popover.pill-popover .pill-item.h-antigravity label { color: #8bdba4; }
+
+window.orbit .toast { background: #252525; border-radius: 8px; padding: 8px; font-size: 11px; margin-top: 6px; }
+
+/* Hover and press motion (Electron: 160-180ms). */
+window.orbit .toolbar button image { transition: transform 180ms ease; }
+window.orbit .toolbar button:hover image { transform: translateY(-1px) scale(1.09); }
+window.orbit .toolbar button:active image { transform: scale(0.9); }
+window.orbit .send { transition: background 150ms ease, transform 180ms ease; }
+window.orbit .send:hover { transform: translateY(-1px); }
+window.orbit .send:active { transform: scale(0.92); }
+window.orbit .pill > button, window.orbit .usage-eye, window.orbit .card .dismiss { transition: background 160ms ease; }
