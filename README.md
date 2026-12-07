@@ -1,4 +1,4 @@
-# Orbit
+# Project-Alpha
 
 An animated desktop companion for coding agents on **Linux + Hyprland**. One pet shows Claude Code, Codex CLI, Codex Desktop, and AGY CLI activity, with task cards, a message composer, usage meters, and customizable animation sheets.
 
