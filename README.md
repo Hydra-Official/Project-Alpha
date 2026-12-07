@@ -16,8 +16,8 @@ The previous Electron build is still in `src/main` and `src/renderer` and can be
 ## Install
 
 ```sh
-git clone https://github.com/Kira-007/orbit.git
-cd orbit
+git clone https://github.com/Hydra-Official/Project-Alpha.git
+cd Project-Alpha
 python3 install.py --check
 python3 install.py
 ```
