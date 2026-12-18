@@ -2,6 +2,29 @@
 
 **Orbit** is a native GTK 4 desktop companion for coding agents on Linux and Hyprland. One pet shows Claude Code, Codex CLI, Codex Desktop and AGY CLI activity. Customize its toolbar with Quick notes, a Kitty terminal, messages, usage meters and task cards.
 
+## Screenshots
+
+<p align="center">
+  <a href="docs/screenshots/tasks.png"><img src="docs/screenshots/tasks.png" width="32%" alt="Hornet checking a map above three agent tasks marked Working, Waiting and Done"></a>
+  <a href="docs/screenshots/notes.png"><img src="docs/screenshots/notes.png" width="32%" alt="Hornet above a release checklist in Quick Notes Markdown preview"></a>
+  <a href="docs/screenshots/usage.png"><img src="docs/screenshots/usage.png" width="32%" alt="Hornet playing the Needolin above remaining limits and reset times for Codex, Claude and Antigravity"></a>
+</p>
+
+The tasks, notes and usage limits are examples. Select a screenshot to enlarge it.
+
+<details>
+<summary>Hornet animations and toolbar settings</summary>
+
+Choose which clips can play and set a separate speed for each running animation.
+
+![Hornet sprint preview with separate speed sliders for Sprint, Quick run and Measured stride](docs/screenshots/animations.png)
+
+Reorder the toolbar buttons, choose which ones appear and resize the docked Kitty terminal.
+
+![Toolbar button order, visibility switches and terminal width and height controls](docs/screenshots/toolbar.png)
+
+</details>
+
 ## Install
 
 Run the installer from your own Hyprland session. It needs Hyprland’s Lua API, a Lua configuration file, Python 3.11 or later, PyGObject, Pycairo, GTK 4, gtk4-layer-shell and markdown-it-py. On Arch Linux, install the dependencies with the system package manager.
