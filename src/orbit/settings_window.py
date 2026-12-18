@@ -211,7 +211,7 @@ class SettingsWindow(Gtk.Window):
                           _button('Restore defaults', lambda: self._set_toolbar(list(prefs.DEFAULTS['toolbar']))))
         self.toolbar_preview = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=['toolbar-preview'])
         page.append(self.toolbar_preview)
-        self.toolbar_rows = _box(css_classes=['panel'])
+        self.toolbar_rows = _box(css_classes=['panel', 'toolbar-rows'])
         page.append(self.toolbar_rows)
         page.append(_label('Keep at least one button enabled. Usage shows only providers with recent limits.',
                            'muted', wrap=True))

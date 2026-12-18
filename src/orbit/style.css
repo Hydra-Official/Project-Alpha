@@ -21,7 +21,7 @@ window.orbit .badge { background: #54b879; color: #fff; font-size: 9px; font-wei
 window.orbit .panel { padding: 0 12px; }
 window.orbit .panel scrolledwindow, window.orbit .panel scrolledwindow > viewport { background: none; }
 window.orbit .card { border-radius: 24px; padding: 8px 8px 12px 16px; min-height: 58px; background: #303030; }
-window.orbit .card.claude { background: #b85f3d; }
+window.orbit .card.claude { background: #a85231; }
 window.orbit .card.codex-desktop { background: #626262; }
 window.orbit .card.codex-cli { background: #303030; }
 window.orbit .card.agy { background: #286b40; }
@@ -30,27 +30,27 @@ window.orbit .card .state { font-size: 9px; font-weight: 600; color: #fff; lette
 window.orbit .card .dismiss { min-width: 20px; min-height: 20px; border-radius: 10px; background: #00000022; color: #ffffffb0; font-size: 14px; }
 window.orbit .card .dismiss:hover { background: #ffffff20; color: #fff; }
 window.orbit .card .card-title { font-size: 12px; font-weight: 600; color: #fff; margin-right: 24px; }
-window.orbit .card .task-activity { font-size: 11px; color: #ffffffaa; margin-right: 24px; margin-top: 1px; }
+window.orbit .card .task-activity { font-size: 11px; color: #ffffffe6; margin-right: 24px; margin-top: 1px; }
 /* Cards behind the front one, drawn as inset layers tucked under it (generated). */
 window.orbit .card.under1 { margin-bottom: 7px; }
 window.orbit .card.under2 { margin-bottom: 14px; }
-window.orbit .card.under-claude { box-shadow: 0 13px 0 -6px alpha(#b85f3d, .8); }
-window.orbit .card.under-claude-claude { box-shadow: 0 13px 0 -6px alpha(#b85f3d, .8), 0 26px 0 -12px alpha(#b85f3d, .6); }
-window.orbit .card.under-claude-codex-desktop { box-shadow: 0 13px 0 -6px alpha(#b85f3d, .8), 0 26px 0 -12px alpha(#626262, .6); }
-window.orbit .card.under-claude-codex-cli { box-shadow: 0 13px 0 -6px alpha(#b85f3d, .8), 0 26px 0 -12px alpha(#303030, .6); }
-window.orbit .card.under-claude-agy { box-shadow: 0 13px 0 -6px alpha(#b85f3d, .8), 0 26px 0 -12px alpha(#286b40, .6); }
+window.orbit .card.under-claude { box-shadow: 0 13px 0 -6px alpha(#a85231, .8); }
+window.orbit .card.under-claude-claude { box-shadow: 0 13px 0 -6px alpha(#a85231, .8), 0 26px 0 -12px alpha(#a85231, .6); }
+window.orbit .card.under-claude-codex-desktop { box-shadow: 0 13px 0 -6px alpha(#a85231, .8), 0 26px 0 -12px alpha(#626262, .6); }
+window.orbit .card.under-claude-codex-cli { box-shadow: 0 13px 0 -6px alpha(#a85231, .8), 0 26px 0 -12px alpha(#303030, .6); }
+window.orbit .card.under-claude-agy { box-shadow: 0 13px 0 -6px alpha(#a85231, .8), 0 26px 0 -12px alpha(#286b40, .6); }
 window.orbit .card.under-codex-desktop { box-shadow: 0 13px 0 -6px alpha(#626262, .8); }
-window.orbit .card.under-codex-desktop-claude { box-shadow: 0 13px 0 -6px alpha(#626262, .8), 0 26px 0 -12px alpha(#b85f3d, .6); }
+window.orbit .card.under-codex-desktop-claude { box-shadow: 0 13px 0 -6px alpha(#626262, .8), 0 26px 0 -12px alpha(#a85231, .6); }
 window.orbit .card.under-codex-desktop-codex-desktop { box-shadow: 0 13px 0 -6px alpha(#626262, .8), 0 26px 0 -12px alpha(#626262, .6); }
 window.orbit .card.under-codex-desktop-codex-cli { box-shadow: 0 13px 0 -6px alpha(#626262, .8), 0 26px 0 -12px alpha(#303030, .6); }
 window.orbit .card.under-codex-desktop-agy { box-shadow: 0 13px 0 -6px alpha(#626262, .8), 0 26px 0 -12px alpha(#286b40, .6); }
 window.orbit .card.under-codex-cli { box-shadow: 0 13px 0 -6px alpha(#303030, .8); }
-window.orbit .card.under-codex-cli-claude { box-shadow: 0 13px 0 -6px alpha(#303030, .8), 0 26px 0 -12px alpha(#b85f3d, .6); }
+window.orbit .card.under-codex-cli-claude { box-shadow: 0 13px 0 -6px alpha(#303030, .8), 0 26px 0 -12px alpha(#a85231, .6); }
 window.orbit .card.under-codex-cli-codex-desktop { box-shadow: 0 13px 0 -6px alpha(#303030, .8), 0 26px 0 -12px alpha(#626262, .6); }
 window.orbit .card.under-codex-cli-codex-cli { box-shadow: 0 13px 0 -6px alpha(#303030, .8), 0 26px 0 -12px alpha(#303030, .6); }
 window.orbit .card.under-codex-cli-agy { box-shadow: 0 13px 0 -6px alpha(#303030, .8), 0 26px 0 -12px alpha(#286b40, .6); }
 window.orbit .card.under-agy { box-shadow: 0 13px 0 -6px alpha(#286b40, .8); }
-window.orbit .card.under-agy-claude { box-shadow: 0 13px 0 -6px alpha(#286b40, .8), 0 26px 0 -12px alpha(#b85f3d, .6); }
+window.orbit .card.under-agy-claude { box-shadow: 0 13px 0 -6px alpha(#286b40, .8), 0 26px 0 -12px alpha(#a85231, .6); }
 window.orbit .card.under-agy-codex-desktop { box-shadow: 0 13px 0 -6px alpha(#286b40, .8), 0 26px 0 -12px alpha(#626262, .6); }
 window.orbit .card.under-agy-codex-cli { box-shadow: 0 13px 0 -6px alpha(#286b40, .8), 0 26px 0 -12px alpha(#303030, .6); }
 window.orbit .card.under-agy-agy { box-shadow: 0 13px 0 -6px alpha(#286b40, .8), 0 26px 0 -12px alpha(#286b40, .6); }
@@ -87,7 +87,7 @@ window.orbit .usage-card.codex { --quota-color: #ffffff; }
 window.orbit .usage-card.claude { --quota-color: #ff9b56; }
 window.orbit .usage-card.antigravity { --quota-color: #8bdba4; }
 window.orbit .usage-card .usage-heading { color: var(--quota-color); }
-window.orbit .usage-card progress { background: var(--quota-color); }
+window.orbit .usage-card progress { margin: 0; background: var(--quota-color); }
 window.orbit .usage-eye { min-height: 20px; border-radius: 6px; }
 window.orbit .usage-eye image { -gtk-icon-size: 16px; margin: 0 5px; }
 window.orbit .usage-refresh:hover, window.orbit .usage-eye:hover, window.orbit .usage-eye:focus-visible { background: #ffffff19; }

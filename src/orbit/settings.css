@@ -48,6 +48,9 @@ window.orbit-settings, .orbit-settings headerbar {
 .orbit-settings .play { padding: 2px 9px; min-width: 20px; }
 .orbit-settings .clip-row checkbutton { color: #e7ebf3; padding: 4px 0; }
 .orbit-settings check { margin-right: 10px; background: #141923; border: 1px solid #656c7d; border-radius: 5px; min-width: 17px; min-height: 17px; }
+.orbit-settings scale trough, .orbit-settings switch { background: #48536b; border-color: #48536b; }
+.orbit-settings scale slider, .orbit-settings switch slider { background: #eef5fa; border-color: #384156; }
+.orbit-settings switch:checked slider { background: #17362f; border-color: #17362f; }
 .orbit-settings check:checked, .orbit-settings switch:checked, .orbit-settings scale highlight { background: #9be3ce; color: #142925; border-color: #9be3ce; }
 .orbit-settings scale value { color: #a6e6d3; min-width: 68px; font-size: 13px; }
 .orbit-settings .advanced { padding: 11px 18px; color: #b5bfd1; font-size: 13px; }
@@ -59,4 +62,4 @@ window.orbit-settings, .orbit-settings headerbar {
 .orbit-settings .toolbar-preview image { min-width: 40px; -gtk-icon-size: 19px; }
 .orbit-settings .setting-row > image { -gtk-icon-size: 19px; }
 .orbit-settings .setting-row switch image { font-size: 12px; }
-.orbit-settings .terminal-size .setting-row { padding: 6px 18px; }
+.orbit-settings .toolbar-rows .setting-row, .orbit-settings .terminal-size .setting-row { padding: 6px 18px; }
