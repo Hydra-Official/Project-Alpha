@@ -26,6 +26,7 @@ from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk, Gtk4LayerShell as 
 from . import settings as prefs  # noqa: E402
 from .activity import Activity  # noqa: E402
 from .notifications import NotificationFeed, task_key  # noqa: E402
+from .music import MusicPanel  # noqa: E402
 from .notes import NotesPanel  # noqa: E402
 from .paths import POSITION_FILE, ROOT, STATE_DIR  # noqa: E402
 from .sprite import BOX_H, BOX_W, DragDirection, SpriteView, load_flea, pet_state, travel_duration  # noqa: E402
@@ -249,6 +250,8 @@ class PetWindow(Gtk.ApplicationWindow):
         self.usage_box = UsagePanel(self.select_usage_bar, self.refresh_usage)
         self.usage_scroll = Gtk.ScrolledWindow(child=self.usage_box, hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.stack.add_named(self.usage_scroll, 'usage')
+        self.music = MusicPanel(self.get_application().get_dbus_connection(), self.update_sprite)
+        self.stack.add_named(self.music, 'music')
         self.notes = NotesPanel(px)
         self.stack.add_named(self.notes, 'notes')
         self.terminal = None
@@ -614,7 +617,7 @@ class PetWindow(Gtk.ApplicationWindow):
         if value['controls'] != self.settings['controls']:
             self.toolbar_pinned = value['controls']
         self.settings = value
-        if self.panel_view in ('notes', 'usage', 'cards', 'terminal') and self.panel_view not in value['toolbar']:
+        if self.panel_view in ('notes', 'usage', 'music', 'cards', 'terminal') and self.panel_view not in value['toolbar']:
             self.open_panel(None)
         if list(value['fleaMinutes']) != getattr(self, '_flea_range', None):
             self._arm_random_flea()
@@ -640,6 +643,8 @@ class PetWindow(Gtk.ApplicationWindow):
         self.update_sprite()
 
     def update_sprite(self):
+        self.sprite.dancing = (self.music.playing and self.settings['dance'] and self.settings['animations']
+                               and self.state == 'idle' and not self.walking and not self.dragging)
         if self.settings['petMode'] != 'sprite':
             self.celebrating = False
             self.sprite.set_robot({'body': self.settings['bodyColor'], 'accent': self.settings['accentColor'],
@@ -767,7 +772,7 @@ class PetWindow(Gtk.ApplicationWindow):
             self.layout()
             self._open_terminal()
             view = None  # Kitty provides its own Wayland surface.
-        keyboard = LayerShell.KeyboardMode.ON_DEMAND if view in ('chat', 'notes', 'usage') else LayerShell.KeyboardMode.NONE
+        keyboard = LayerShell.KeyboardMode.ON_DEMAND if view in ('chat', 'notes', 'usage', 'music') else LayerShell.KeyboardMode.NONE
         LayerShell.set_keyboard_mode(self, keyboard)
         if view:
             self.panel.set_visible(True)

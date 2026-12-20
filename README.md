@@ -1,6 +1,6 @@
 # Project-Alpha
 
-**Orbit** is a native GTK 4 desktop companion for coding agents on Linux and Hyprland. One pet shows Claude Code, Codex CLI, Codex Desktop and AGY CLI activity. Customize its toolbar with Quick notes, a Kitty terminal, messages, usage meters and task cards.
+**Orbit** is a native GTK 4 desktop companion for coding agents on Linux and Hyprland. One pet shows Claude Code, Codex CLI, Codex Desktop and AGY CLI activity. Customize its toolbar with Quick notes, music controls, a Kitty terminal, messages, usage meters and task cards.
 
 ## Screenshots
 
@@ -74,8 +74,10 @@ Set `ORBIT_CODEX_DESKTOP` to your Desktop executable path if it is neither `code
 ## Use
 
 - Click the pet to toggle the toolbar. Dragging the pet keeps the toolbar open or collapsed as you left it.
-- Open a panel to reveal the small pin at the left end of the toolbar. Click it to keep the panel open when you drag the pet or use **Win + Y**. The pin turns mint and the panel follows the pet. One pin setting covers Quick notes, Usage, Terminal, Message and task notifications. Orbit remembers it across restarts. Click the pin again to unpin.
+- Open a panel to reveal the small pin at the left end of the toolbar. Click it to keep the panel open when you drag the pet or use **Win + Y**. The pin turns mint and the panel follows the pet. One pin setting covers Quick notes, Usage, Music, Terminal, Message and task notifications. Orbit remembers it across restarts. Click the pin again to unpin.
 - Right-click the pet and choose **Settings → Toolbar**. Use the switches to show or hide buttons and the arrows to change their order. To replace **Quick notes**, turn on **Message** and turn off **Quick notes**. Message opens the conversation picker and composer. Your notes stay saved.
+- Click **Music** to see the track and artist, skip tracks, or play and pause an MPRIS-compatible desktop player or browser. Orbit follows a playing source automatically. If you customized the toolbar, enable **Music** under **Settings → Toolbar**.
+- While media plays, an idle pet dances even with the panel closed. Agent activity, walking and dragging take priority. Turn off **Settings → General → Dance to music** to keep other animations running.
 - Click **Terminal** to open Kitty above or below the toolbar. Orbit applies its colors, padding and rounded background only to the docked terminal. Click inside to type. Clicking **Terminal** again or switching panels hides Kitty while commands keep running. Reopen it on the same monitor to resume that shell. Each monitor has its own session. Run `exit` in the shell to end it.
 - Zoom with **Ctrl+Shift+=** or **Ctrl+Shift+−** in the docked terminal. New Orbit sessions on any monitor remember the last font size you chose. **Ctrl+Shift+Backspace** restores your Kitty default. If the shell was running during an update, finish your work and run `exit` once, then reopen **Terminal** to start remembering zoom.
 - Adjust **Width** and **Height** under **Settings → Toolbar → Terminal size**. Kitty fits the available space above or below the pet. **Reset size** restores 640 × 350 px. New sessions follow the pet live using a local Kitty socket limited to resizing. Sessions started before this feature move once you stop dragging.

@@ -106,6 +106,7 @@ class SpriteView(Gtk.DrawingArea):
         super().__init__()
         self.config, self.animate, self.flip, self.scale = None, True, False, 1.0
         self.robot = None
+        self.dancing = False
         self.player = ClipPlayer()
         self.started = time.monotonic()
         self.loaded = None
@@ -180,13 +181,24 @@ class SpriteView(Gtk.DrawingArea):
         return x0 + left * ratio, y0 + top * ratio, (right - left) * ratio, (bottom - top) * ratio
 
     def _draw(self, _area, ctx, width, height):
+        elapsed = time.monotonic() - self.started if self.animate else 0
+        swing = 0
+        if self.dancing and self.animate:
+            ctx.save()
+            ctx.scale(width / BOX_W, height / BOX_H)
+            swing = dance(ctx, elapsed)
+            ctx.scale(BOX_W / width, BOX_H / height)
         if self.robot and not self.loaded:
             ctx.scale(width / BOX_W, height / BOX_H)
-            return draw_robot(ctx, self.robot, time.monotonic() - self.started if self.animate else 0)
-        if not self.loaded:
-            return
+            draw_robot(ctx, self.robot, elapsed, swing)
+        elif self.loaded:
+            self._draw_frame(ctx, width, height, elapsed)
+        if self.dancing and self.animate:
+            ctx.restore()
+
+    def _draw_frame(self, ctx, width, height, elapsed):
         surfaces, fw, fh = self.loaded[:3]
-        tick = int((time.monotonic() - self.started) * self.config['fps']) if self.animate else 0
+        tick = int(elapsed * self.config['fps'])
         frame = self.player.frame(tick, self.once) if self.config.get('clips') else tick % len(surfaces)
         ratio = min(width / fw, height / fh)
         dw, dh = fw * ratio, fh * ratio
@@ -211,7 +223,32 @@ def _rounded(ctx, x, y, w, h, r):
     ctx.close_path()
 
 
-def draw_robot(ctx, robot, t):
+def dance(ctx, t):
+    """Alternate side steps and hops, with rising notes in the outer margins."""
+    phase = math.tau * t
+    swing = math.sin(phase)
+    hop = abs(swing) * (6 + 4 * math.cos(phase / 4))
+    ctx.set_line_width(2.3)
+    ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+    for side, color in ((-1, (.64, .91, .81)), (1, (1, .75, .48))):
+        rise = (t + side * .25) % 1
+        x = 75 + side * (53 + 6 * rise)
+        y = 62 - 42 * rise
+        ctx.set_source_rgba(*color, math.sin(math.pi * rise))
+        ctx.arc(x, y, 3.4, 0, math.tau)
+        ctx.fill()
+        ctx.move_to(x + 3, y)
+        ctx.rel_line_to(0, -12)
+        ctx.rel_line_to(5, 3)
+        ctx.stroke()
+    ctx.translate(75 + 6 * swing, 65 - hop)
+    ctx.rotate(.11 * swing)
+    ctx.scale(.86, .86)
+    ctx.translate(-75, -65)
+    return swing
+
+
+def draw_robot(ctx, robot, t, swing=0):
     """Cairo port of the SVG robot, with simplified state animations."""
     state, body, accent = robot['state'], _rgb(robot['body']), _rgb(robot['accent'])
     light = tuple(c * .4 + .6 for c in body)
@@ -231,10 +268,15 @@ def draw_robot(ctx, robot, t):
     ctx.fill_preserve(); ctx.set_source_rgb(.07, .22, .28); ctx.set_line_width(3); ctx.stroke()
     lift = -abs(math.sin(t * 10)) * 7 if state == 'done' else (math.sin(t * 19) * 3 if state == 'working' else 0)
     ctx.set_source_rgb(.65, .80, .77); ctx.set_line_width(9)
-    ctx.move_to(32, 76); ctx.line_to(20, 91 + lift); ctx.move_to(118, 76); ctx.line_to(130, 91 + lift); ctx.stroke()
-    ctx.set_source_rgb(.96, .74, .42)
-    for x in (19, 131):
-        ctx.arc(x, 94 + lift, 6, 0, 2 * math.pi); ctx.fill()
+    for side in (-1, 1):
+        hand = 94 + lift - 47 * max(0, side * swing)
+        ctx.set_source_rgb(.65, .80, .77)
+        ctx.move_to(75 + side * 43, 76)
+        ctx.line_to(75 + side * 56, hand)
+        ctx.stroke()
+        ctx.set_source_rgb(.96, .74, .42)
+        ctx.arc(75 + side * 56, hand, 6, 0, math.tau)
+        ctx.fill()
     gradient = cairo.LinearGradient(32, 34, 100, 103)
     gradient.add_color_stop_rgb(0, *light); gradient.add_color_stop_rgb(1, *body)
     _rounded(ctx, 32, 34, 86, 69, 26); ctx.set_source(gradient); ctx.fill_preserve()

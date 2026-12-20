@@ -11,14 +11,15 @@ STATES = ['idle', 'walking', 'dragging', 'working', 'waiting', 'done', 'error', 
 MIN_GAIT_SPEED, MAX_GAIT_SPEED = 0.1, 2.0
 HARNESSES = ['codex-cli', 'codex-desktop', 'claude', 'antigravity']
 TOOLBAR = {
+    'music': ('music', 'Music'),
     'notes': ('notes', 'Quick notes'), 'usage': ('usage', 'Usage remaining'),
     'terminal': ('terminal', 'Terminal'), 'cards': ('inbox', 'Task notifications'), 'chat': ('chat', 'Message'),
 }
 TERMINAL_DIMENSIONS = {'terminalWidth': (320, 1600, 640), 'terminalHeight': (180, 1000, 350)}
 DEFAULTS = {
     'pinPanels': False, **{key: limits[2] for key, limits in TERMINAL_DIMENSIONS.items()},
-    'toolbar': ['notes', 'usage', 'terminal', 'cards'],
-    'animations': True, 'controls': False, 'hoverDelay': 750, 'completionMinutes': 10,
+    'toolbar': ['notes', 'usage', 'music', 'terminal', 'cards'],
+    'dance': True, 'animations': True, 'controls': False, 'hoverDelay': 750, 'completionMinutes': 10,
     'harness': 'codex-cli', 'usageBar': None, 'petScale': 1, 'movementSpeed': 700,
     'petName': 'Orbit', 'fleaMinutes': [8, 15], 'activeSpritePet': '', 'spritePets': [],
 }
@@ -114,7 +115,10 @@ def normalize(value=None):
         bar = {'provider': bar['provider'], 'label': bar['label']}
     buttons = value.get('toolbar')
     toolbar = list(dict.fromkeys(k for k in buttons if isinstance(k, str) and k in TOOLBAR)) if isinstance(buttons, list) else []
+    if 'dance' not in value and toolbar == ['notes', 'usage', 'terminal', 'cards']:
+        toolbar = list(DEFAULTS['toolbar'])
     return {
+        'dance': value.get('dance') is not False,
         'toolbar': toolbar or list(DEFAULTS['toolbar']),
         'pinPanels': value.get('pinPanels') is True,
         **{key: round(_num(value[key], low, high, default)) if type(value.get(key)) in (int, float) else default

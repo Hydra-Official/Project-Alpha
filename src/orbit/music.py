@@ -1,0 +1,129 @@
+"""Follow desktop media players over the session bus without polling."""
+import gi
+
+gi.require_version('Gtk', '4.0')
+from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+
+PREFIX = 'org.mpris.MediaPlayer2.'
+PATH = '/org/mpris/MediaPlayer2'
+PLAYER = 'org.mpris.MediaPlayer2.Player'
+BUS = 'org.freedesktop.DBus'
+
+
+def property_value(proxy, key, default=None):
+    value = proxy.get_cached_property(key) if proxy else None
+    return value.unpack() if value is not None else default
+
+
+def status(proxy):
+    return property_value(proxy, 'PlaybackStatus', 'Stopped')
+
+
+class MusicPanel(Gtk.Box):
+    def __init__(self, connection, on_playback):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=['music'])
+        self.on_playback = on_playback
+        self.players = {}
+        self.pending = {}
+        self.current = None
+        self.playing = False
+        self.source, self.title, self.artist = [
+            Gtk.Label(ellipsize=Pango.EllipsizeMode.END, single_line_mode=True,
+                      max_width_chars=28, css_classes=[style])
+            for style in ('source', 'track', 'artist')]
+        for label in (self.source, self.title, self.artist):
+            self.append(label)
+        controls = Gtk.Box(halign=Gtk.Align.CENTER)
+        self.append(controls)
+        self.buttons = {}
+        for command, icon, label in [('Previous', 'skip-backward', 'Previous track'),
+                                     ('PlayPause', 'playback-start', 'Play'),
+                                     ('Next', 'skip-forward', 'Next track')]:
+            button = Gtk.Button(icon_name=f'media-{icon}-symbolic', tooltip_text=label)
+            button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+            button.connect('clicked', self._command, command)
+            controls.append(button)
+            self.buttons[command] = button
+        self.buttons['PlayPause'].add_css_class('play')
+        self._refresh()
+        if connection:
+            connection.signal_subscribe(BUS, BUS, 'NameOwnerChanged', '/org/freedesktop/DBus',
+                                        None, Gio.DBusSignalFlags.NONE, self._owner_changed)
+            connection.call(BUS, '/org/freedesktop/DBus', BUS, 'ListNames', None, None,
+                            Gio.DBusCallFlags.NONE, 3000, None, self._listed)
+        else:
+            self.artist.set_text('Session bus unavailable')
+
+    def _listed(self, connection, result):
+        try:
+            names, = connection.call_finish(result).unpack()
+        except GLib.Error:
+            self.artist.set_text('Could not list media players')
+            return
+        for name in names:
+            if name.startswith(PREFIX) and name not in self.players and name not in self.pending:
+                self._watch(connection, name)
+
+    def _owner_changed(self, connection, sender, path, interface, signal, params):
+        name, old, new = params.unpack()
+        if not name.startswith(PREFIX):
+            return
+        self.pending.pop(name, None)
+        if self.players.pop(name, None):
+            self._refresh()
+        if new:
+            self._watch(connection, name)
+
+    def _watch(self, connection, name):
+        token = self.pending[name] = object()
+
+        def ready(source, result):
+            if self.pending.get(name) is not token:
+                return
+            del self.pending[name]
+            try:
+                proxy = Gio.DBusProxy.new_finish(result)
+            except GLib.Error:
+                return
+            if proxy.get_name_owner():
+                self.players[name] = proxy
+                proxy.connect('g-properties-changed', self._refresh)
+                self._refresh()
+
+        Gio.DBusProxy.new(connection, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None,
+                          name, PATH, PLAYER, None, ready)
+
+    def _refresh(self, *_):
+        # Retain the selected player on pause unless another is playing.
+        self.current = player = max(self.players.values(), default=None, key=lambda p: (
+            status(p) == 'Playing', p is self.current, status(p) == 'Paused'))
+        playing = status(player) == 'Playing'
+        metadata = property_value(player, 'Metadata', {})
+        artists = metadata.get('xesam:artist') or []
+        name = player.get_name()[len(PREFIX):].split('.')[0] if player else ''
+        self.source.set_text(f'{status(player)}  ·  {name}' if player else 'Music')
+        self.title.set_text(metadata.get('xesam:title') or name or 'No player connected')
+        self.artist.set_text(', '.join(artists) if player else 'Start music in a desktop app or browser')
+        play = self.buttons['PlayPause']
+        label = 'Pause' if playing else 'Play'
+        play.set_icon_name('media-playback-pause-symbolic' if playing else 'media-playback-start-symbolic')
+        play.set_tooltip_text(label)
+        play.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        for command, capability in [('Previous', 'CanGoPrevious'), ('Next', 'CanGoNext'),
+                                    ('PlayPause', 'CanPause' if playing else 'CanPlay')]:
+            self.buttons[command].set_sensitive(bool(player and property_value(player, 'CanControl', True)
+                                                     and property_value(player, capability, True)))
+        if self.playing != playing:
+            self.playing = playing
+            self.on_playback()
+
+    def _command(self, button, command):
+        def finished(player, result):
+            try:
+                player.call_finish(result)
+            except GLib.Error:
+                if player is self.current:
+                    self.source.set_text('Player did not accept the command')
+
+        if self.current:
+            self.current.call(command, None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None, finished)

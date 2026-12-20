@@ -164,3 +164,16 @@ window.orbit .pill > button, window.orbit .card .dismiss { transition: backgroun
 
 window.orbit .notes-paper.image-drop { background: #a4dfc611; border-color: #a4dfc6; }
 window.orbit .notes-panel label.note-error { font-size: 11px; margin-left: 8px; color: #ffbb9c; }
+
+/* Music */
+window.orbit .music { background: #242022; border-radius: 24px; padding: 16px; }
+window.orbit .music .source { color: #a4dfc6; font-weight: 600; font-size: 11px; }
+window.orbit .music .track { font-size: 17px; font-weight: 700; margin: 7px 0 2px; }
+window.orbit .music .artist { color: #c1bcbf; font-size: 12px; margin-bottom: 14px; }
+window.orbit .music button { min-width: 44px; min-height: 44px; border-radius: 22px; margin: 0 6px; }
+window.orbit .music button:hover { background: #ffffff16; }
+window.orbit .music button.play { background: #a4dfc6; }
+window.orbit .music button.play:hover { background: #c2f4df; }
+window.orbit .music button.play image { color: #192a24; }
+window.orbit .music button:disabled { opacity: .35; }
+window.orbit .music button:focus-visible { outline: 2px solid #a4dfc6; outline-offset: 2px; }

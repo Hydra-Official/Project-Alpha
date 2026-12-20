@@ -311,6 +311,14 @@ class SettingsTest(unittest.TestCase):
         self.assertFalse(bad['pinPanels'])
         self.assertEqual((bad['terminalWidth'], bad['terminalHeight']), (640, 350))
 
+    def test_music_upgrades_only_the_old_default_toolbar(self):
+        old = ['notes', 'usage', 'terminal', 'cards']
+        self.assertIn('music', settings.normalize({'toolbar': old})['toolbar'])
+        self.assertEqual(settings.normalize({'toolbar': ['music']})['toolbar'], ['music'])
+        saved = settings.normalize({'toolbar': old, 'dance': False})
+        self.assertEqual(saved['toolbar'], old)
+        self.assertFalse(settings.normalize(saved)['dance'])
+
     def test_toolbar_accepts_usage_alone_and_requires_at_least_one_button(self):
         self.assertEqual(settings.normalize({'toolbar': ['usage']})['toolbar'], ['usage'])
         for buttons in (None, [], 'chat', ['other', 1, {}]):

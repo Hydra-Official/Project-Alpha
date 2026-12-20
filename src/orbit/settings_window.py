@@ -185,7 +185,8 @@ class SettingsWindow(Gtk.Window):
             scale.set_draw_value(True)
             scale.connect('value-changed', lambda s, k=key, f=factor: self.changed(k, round(s.get_value()) / f))
             group.append(_row(label, scale))
-        for key, label in (('animations', 'Play animations'), ('controls', 'Always show controls')):
+        for key, label in (('animations', 'Play animations'), ('dance', 'Dance to music'),
+                           ('controls', 'Always show controls')):
             switch = Gtk.Switch(active=self.settings[key])
             switch.connect('notify::active', lambda s, _p, k=key: self.changed(k, s.get_active(), True))
             group.append(_row(label, switch))
