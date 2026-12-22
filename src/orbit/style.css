@@ -177,3 +177,12 @@ window.orbit .music button.play:hover { background: #c2f4df; }
 window.orbit .music button.play image { color: #192a24; }
 window.orbit .music button:disabled { opacity: .35; }
 window.orbit .music button:focus-visible { outline: 2px solid #a4dfc6; outline-offset: 2px; }
+window.orbit scale.seek-bar { padding: 0; margin: 0; min-width: 0; min-height: 0; }
+window.orbit scale.seek-bar trough, window.orbit scale.seek-bar highlight {
+  min-width: 0; min-height: 6px; margin: 0; padding: 0; border-radius: 6px; border: none; box-shadow: none;
+}
+window.orbit scale.seek-bar trough { background: #56545b; }
+window.orbit scale.seek-bar highlight { background: #a4dfc6; }
+window.orbit scale.seek-bar slider {
+  opacity: 0; min-width: 0; min-height: 0; margin: 0; padding: 0; border: none;
+}

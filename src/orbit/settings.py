@@ -19,6 +19,7 @@ TERMINAL_DIMENSIONS = {'terminalWidth': (320, 1600, 640), 'terminalHeight': (180
 DEFAULTS = {
     'pinPanels': False, **{key: limits[2] for key, limits in TERMINAL_DIMENSIONS.items()},
     'toolbar': ['notes', 'usage', 'music', 'terminal', 'cards'],
+    'musicBar': 'music', 'preferredPlayer': '',
     'dance': True, 'animations': True, 'controls': False, 'hoverDelay': 750, 'completionMinutes': 10,
     'harness': 'codex-cli', 'usageBar': None, 'petScale': 1, 'movementSpeed': 700,
     'petName': 'Orbit', 'fleaMinutes': [8, 15], 'activeSpritePet': '', 'spritePets': [],
@@ -118,6 +119,8 @@ def normalize(value=None):
     if 'dance' not in value and toolbar == ['notes', 'usage', 'terminal', 'cards']:
         toolbar = list(DEFAULTS['toolbar'])
     return {
+        'musicBar': value.get('musicBar') if value.get('musicBar') in ('music', 'usage', 'off') else 'music',
+        'preferredPlayer': value.get('preferredPlayer', '') if isinstance(value.get('preferredPlayer'), str) else '',
         'dance': value.get('dance') is not False,
         'toolbar': toolbar or list(DEFAULTS['toolbar']),
         'pinPanels': value.get('pinPanels') is True,

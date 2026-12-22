@@ -1,4 +1,4 @@
-"""Follow desktop media players over the session bus without polling."""
+"""Follow desktop media players over the session bus and read the active track position on demand."""
 import gi
 
 gi.require_version('Gtk', '4.0')
@@ -19,10 +19,22 @@ def status(proxy):
     return property_value(proxy, 'PlaybackStatus', 'Stopped')
 
 
+def progress(position, length):
+    if not isinstance(position, int) or position < 0 or not isinstance(length, int) or length <= 0:
+        return None
+    return min(1.0, position / length)
+
+
+def player_name(player):
+    return player.get_name()[len(PREFIX):].split('.')[0] if player else ''
+
+
 class MusicPanel(Gtk.Box):
-    def __init__(self, connection, on_playback):
+    def __init__(self, connection, on_playback, preferred=""):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=['music'])
         self.on_playback = on_playback
+        self.preferred = preferred
+        self.reading = False
         self.players = {}
         self.pending = {}
         self.current = None
@@ -93,14 +105,64 @@ class MusicPanel(Gtk.Box):
         Gio.DBusProxy.new(connection, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None,
                           name, PATH, PLAYER, None, ready)
 
+    def prefer(self, name):
+        if name != self.preferred:
+            self.preferred = name
+            self._refresh()
+
+    def track(self):
+        player = self.current
+        if status(player) not in ('Playing', 'Paused'):
+            return None
+        meta = property_value(player, 'Metadata', {})
+        length = meta.get('mpris:length')
+        if isinstance(length, int) and length > 0:
+            return player, meta.get('mpris:trackid'), length
+
+    def can_seek(self, track):
+        player, track_id, _ = track
+        return bool(track_id and GLib.Variant.is_object_path(track_id)
+                    and property_value(player, 'CanSeek', False) and property_value(player, 'CanControl', True))
+
+    def seek(self, track, fraction):
+        if track != self.track() or not self.can_seek(track):
+            return
+        player, track_id, length = track
+        target = max(0, min(length - 1, round(length * fraction)))
+        player.call('SetPosition', GLib.Variant('(ox)', (track_id, target)),
+                    Gio.DBusCallFlags.NO_AUTO_START, 1500, None, None)
+
+    def read_progress(self, show):
+        track = self.track()
+        if not track:
+            show(None, None)
+            return
+        player, _, length = track
+        if self.reading:
+            return
+        self.reading = True
+
+        def received(proxy, result):
+            self.reading = False
+            try:
+                position, = proxy.call_finish(result).unpack()
+            except GLib.Error:
+                position = None
+            if track == self.track():
+                show(track, progress(position, length))
+
+        # Position does not emit regular PropertiesChanged signals.
+        player.call('org.freedesktop.DBus.Properties.Get', GLib.Variant('(ss)', (PLAYER, 'Position')),
+                    Gio.DBusCallFlags.NO_AUTO_START, 900, None, received)
+
     def _refresh(self, *_):
         # Retain the selected player on pause unless another is playing.
         self.current = player = max(self.players.values(), default=None, key=lambda p: (
-            status(p) == 'Playing', p is self.current, status(p) == 'Paused'))
+            status(p) == 'Playing', status(p) == 'Paused', player_name(p) == self.preferred, p is self.current))
         playing = status(player) == 'Playing'
         metadata = property_value(player, 'Metadata', {})
         artists = metadata.get('xesam:artist') or []
-        name = player.get_name()[len(PREFIX):].split('.')[0] if player else ''
+        name = player_name(player)
         self.source.set_text(f'{status(player)}  ·  {name}' if player else 'Music')
         self.title.set_text(metadata.get('xesam:title') or name or 'No player connected')
         self.artist.set_text(', '.join(artists) if player else 'Start music in a desktop app or browser')

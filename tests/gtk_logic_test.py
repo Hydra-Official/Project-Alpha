@@ -13,6 +13,7 @@ os.environ['XDG_STATE_HOME'] = tempfile.mkdtemp()
 
 from orbit import settings, sprite, terminal  # noqa: E402
 from orbit.desktop_ipc import desktop_url  # noqa: E402
+from orbit.music import progress  # noqa: E402
 from orbit.note_markdown import preview  # noqa: E402
 from orbit.note_store import new_note, read_book  # noqa: E402
 from orbit.notifications import NotificationFeed, task_key  # noqa: E402
@@ -310,6 +311,17 @@ class SettingsTest(unittest.TestCase):
         bad = settings.normalize({'pinPanels': 'yes', 'terminalWidth': True, 'terminalHeight': float('nan')})
         self.assertFalse(bad['pinPanels'])
         self.assertEqual((bad['terminalWidth'], bad['terminalHeight']), (640, 350))
+
+    def test_music_progress(self):
+        self.assertEqual(progress(250000, 1000000), .25)
+        self.assertEqual(progress(5000000, 4000000), 1)
+        self.assertIsNone(progress(100, None))
+        self.assertIsNone(progress(None, 5000000))
+        self.assertIsNone(progress(-1, 5000000))
+        self.assertEqual(settings.normalize({'musicTime': 'off'})['musicBar'], 'music')
+        self.assertEqual(settings.normalize({'musicBar': 'bad'})['musicBar'], 'music')
+        saved = settings.normalize({'musicBar': 'usage', 'preferredPlayer': 'spotify'})
+        self.assertEqual((saved['musicBar'], saved['preferredPlayer']), ('usage', 'spotify'))
 
     def test_music_upgrades_only_the_old_default_toolbar(self):
         old = ['notes', 'usage', 'terminal', 'cards']

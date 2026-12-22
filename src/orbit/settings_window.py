@@ -11,6 +11,7 @@ gi.require_version('Gtk', '4.0')
 from gi.repository import GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 from . import settings as prefs  # noqa: E402
+from .music import player_name  # noqa: E402
 from .paths import STATE_DIR  # noqa: E402
 from .sprite import SpriteView, gait_speed  # noqa: E402
 
@@ -192,7 +193,13 @@ class SettingsWindow(Gtk.Window):
             group.append(_row(label, switch))
         group = _box(css_classes=['panel'])
         page.append(group)
+        preferred = self.settings['preferredPlayer']
+        players = {player_name(p) for p in self.pet.music.players.values()}
+        if preferred:
+            players.add(preferred)
         for key, label, options in (
+                ('musicBar', 'Music seek bar', [('music', 'Music first'), ('usage', 'Usage first'), ('off', 'Off')]),
+                ('preferredPlayer', 'Preferred music player', [('', 'Automatic')] + [(p, p) for p in sorted(players)]),
                 ('hoverDelay', 'Hover delay', [(400, 'Short'), (750, 'Medium'), (1200, 'Long')]),
                 ('completionMinutes', 'Keep recent tasks for', [(5, '5 minutes'), (10, '10 minutes'), (30, '30 minutes'), (60, '1 hour')]),
                 ('harness', 'Default agent', HARNESSES)):

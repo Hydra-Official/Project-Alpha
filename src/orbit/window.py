@@ -199,6 +199,15 @@ class PetWindow(Gtk.ApplicationWindow):
         self.mini_usage.set_draw_func(self._draw_bar)
         self.quota_fill = (0, None)
         self.fixed.put(self.mini_usage, 0, 0)
+        self.seek_bar = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, .001)
+        self.seek_bar.set_draw_value(False)
+        self.seek_bar.add_css_class('seek-bar')
+        self.seek_bar.set_size_request(MINI_W, MINI_H + 2 * px(4))
+        self.seek_bar.set_visible(False)
+        self.seek_bar.update_property([Gtk.AccessibleProperty.LABEL], ['Seek in track'])
+        self.seek_bar.connect('change-value', self._seek_changed)
+        self.seek_track = self.seek_timer = None
+        self.fixed.put(self.seek_bar, 0, 0)
         self.mini_usage.insert_before(self.fixed, self.toolbar)
 
     def _pin_style(self):
@@ -250,7 +259,7 @@ class PetWindow(Gtk.ApplicationWindow):
         self.usage_box = UsagePanel(self.select_usage_bar, self.refresh_usage)
         self.usage_scroll = Gtk.ScrolledWindow(child=self.usage_box, hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.stack.add_named(self.usage_scroll, 'usage')
-        self.music = MusicPanel(self.get_application().get_dbus_connection(), self.update_sprite)
+        self.music = MusicPanel(self.get_application().get_dbus_connection(), self._playback_changed, self.settings['preferredPlayer'])
         self.stack.add_named(self.music, 'music')
         self.notes = NotesPanel(px)
         self.stack.add_named(self.notes, 'notes')
@@ -422,6 +431,11 @@ class PetWindow(Gtk.ApplicationWindow):
             self.terminal_timer = GLib.timeout_add(16, self._move_terminal)
         # The resting bar morphs into the toolbar: morph 0 is the 32x6 bar, 1 the full toolbar.
         self._place(self.mini_usage, bar_x, bar_y)
+        if self.seek_bar.get_visible():
+            sw = self.seek_bar.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+            sh = self.seek_bar.measure(Gtk.Orientation.VERTICAL, sw)[1]
+            sx = max(0, min(bar_x + tw / 2 + shift - sw / 2, width - sw))
+            self._place(self.seek_bar, round(sx), bar_y + (th - sh if above else 0))
         if self.panel.get_visible():
             # Size the scrolled views to their content, capped at the room on that side of the pet.
             room = (bar_y - GAP - 8) if above else (height - bar_y - th - GAP - 8)
@@ -519,7 +533,9 @@ class PetWindow(Gtk.ApplicationWindow):
         if not surface:
             return False
         region = cairo.Region()
-        for widget in (self.sprite, self.toolbar, self.panel):
+        for widget in (self.sprite, self.toolbar, self.panel, self.seek_bar):
+            if widget is self.seek_bar and not widget.get_sensitive():
+                continue
             if not widget.get_visible() or not widget.get_mapped() or widget.get_opacity() == 0:
                 continue
             ok, bounds = widget.compute_bounds(self)
@@ -596,6 +612,7 @@ class PetWindow(Gtk.ApplicationWindow):
         if show == self.toolbar_shown:
             return
         self.toolbar_shown = show
+        self._read_progress()
         # One continuous motion: the drawn bar (the toolbar's only background) changes shape
         # while the icons fade in over the last 40% when opening, or out over the first 35% when closing.
         start = self.morph
@@ -617,6 +634,8 @@ class PetWindow(Gtk.ApplicationWindow):
         if value['controls'] != self.settings['controls']:
             self.toolbar_pinned = value['controls']
         self.settings = value
+        self.music.prefer(value['preferredPlayer'])
+        self._read_progress()
         if self.panel_view in ('notes', 'usage', 'music', 'cards', 'terminal') and self.panel_view not in value['toolbar']:
             self.open_panel(None)
         if list(value['fleaMinutes']) != getattr(self, '_flea_range', None):
@@ -805,7 +824,48 @@ class PetWindow(Gtk.ApplicationWindow):
         GLib.timeout_add(3500, lambda: self.toast.set_visible(False) or self.layout() or False)
         self.layout()
 
+    def _playback_changed(self):
+        self.update_sprite()
+        self._read_progress()
+
+    def _seek_changed(self, scale, scroll, value):
+        if self.seek_timer:
+            GLib.source_remove(self.seek_timer)
+        track = self.seek_track
+
+        def commit():
+            self.seek_timer = None
+            self.music.seek(track, scale.get_value())
+            return False
+
+        self.seek_timer = GLib.timeout_add(100, commit)
+        return False
+
+    def _want_progress(self):
+        priority = self.settings['musicBar']
+        return (self.get_visible() and not self.toolbar_shown and priority != 'off'
+                and (priority == 'music' or not self.quota_fill[1]))
+
+    def _show_progress(self, track, fraction):
+        visible = fraction is not None and self._want_progress()
+        self.seek_track = track if visible else None
+        if visible:
+            self.seek_bar.set_sensitive(self.music.can_seek(track))
+            if not self.seek_timer:
+                self.seek_bar.set_value(fraction)
+        if visible != self.seek_bar.get_visible():
+            self.seek_bar.set_visible(visible)
+            self.mini_usage.queue_draw()
+            self.layout()
+
+    def _read_progress(self):
+        if self._want_progress():
+            self.music.read_progress(self._show_progress)
+        else:
+            self._show_progress(None, None)
+
     def _poll(self):
+        self._read_progress()
         self.activity.poll()
         self.refresh_state()
         return True
@@ -887,6 +947,8 @@ class PetWindow(Gtk.ApplicationWindow):
         """The resting quota bar, interpolated towards the toolbar's shape by self.morph."""
         t = self.morph
         w, h = MINI_W + (width - MINI_W) * t, MINI_H + (height - MINI_H) * t
+        if self.seek_bar.get_visible() and t == 0:
+            return
         rest = height - MINI_H - px(4) if getattr(self, 'above', False) else px(4)
         x, y = (width - w) / 2 + getattr(self, 'bar_shift', 0) * (1 - t), rest * (1 - t)
         radius = min(h / 2, px(12))
@@ -916,6 +978,7 @@ class PetWindow(Gtk.ApplicationWindow):
         fill = (quota['remaining'], bar['provider']) if quota else (0, None)
         if fill != self.quota_fill:
             self.quota_fill = fill
+            self._read_progress()
             self.mini_usage.queue_draw()
         if self.panel_view == 'usage':
             self.usage_box.update_limits(groups, bar, now, getattr(self, '_usage_refreshing', False))
