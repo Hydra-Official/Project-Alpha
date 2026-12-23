@@ -288,8 +288,8 @@ class SettingsWindow(Gtk.Window):
         self._set_toolbar(keys)
 
     def _appearance(self):
-        mode = _choice([('custom', 'Robot'), ('sprite', 'Sprite pet')], self.settings['petMode'], self._mode)
-        page = self._page('Appearance', 'Choose a pet or personalize the built-in robot.', mode)
+        self.pet_mode = _choice([('custom', 'Robot'), ('sprite', 'Sprite pet')], self.settings['petMode'], self._mode)
+        page = self._page('Appearance', 'Choose a pet or personalize the built-in robot.', self.pet_mode)
         self.portrait = SpriteView()
         self.portrait_label = _label('', ellipsize=3, max_width_chars=26)
         page.append(_stage(self.portrait, self.portrait_label))
@@ -315,6 +315,8 @@ class SettingsWindow(Gtk.Window):
         self.pet_choice.connect('notify::selected', self._choose_pet)
         pets.append(self.pet_choice)
         pets.append(_button('+ Add pet', self._add_pet))
+        self.delete_button = _button('Delete pet', self._confirm_delete, 'destructive-action')
+        pets.append(self.delete_button)
         self.sprite_box.append(_row('Active pet', pets))
         self.pet_name = Gtk.Entry(max_length=60)
         self.pet_name.connect('changed', self._rename_pet)
@@ -329,6 +331,9 @@ class SettingsWindow(Gtk.Window):
             scale.connect('value-changed', lambda s, k=key: self._pet_field(k, round(s.get_value())))
             self.offsets[key] = scale
             self.sprite_box.append(_row(label, scale))
+        self.restore_button = _button('Restore built-in pets', self._restore_presets)
+        self.restore_button.set_halign(Gtk.Align.END)
+        self.sprite_box.append(self.restore_button)
         page.append(self.sprite_box)
         return page
 
@@ -435,6 +440,8 @@ class SettingsWindow(Gtk.Window):
         pet = self._selected_pet()
         self.pet_name.set_text(pet['name'] if pet else '')
         self.pet_name.set_sensitive(bool(pet))
+        self.delete_button.set_sensitive(bool(pet))
+        self.restore_button.set_visible(bool(self.settings['removedPresets']))
         for key, scale in self.offsets.items():
             scale.set_value((pet or {}).get(key) or 0)
             scale.set_sensitive(bool(pet))
@@ -604,6 +611,36 @@ class SettingsWindow(Gtk.Window):
         self._refresh_pets()
         self.changed(immediate=True)
         self.pet_name.grab_focus()
+
+    def _confirm_delete(self):
+        pet = self._selected_pet()
+        if not pet:
+            return
+        dialog = Gtk.AlertDialog(message=f"Delete “{pet['name']}”?",
+                                 detail='This removes the pet and its settings. Image files will be kept.',
+                                 buttons=['Cancel', 'Delete pet'], cancel_button=0, default_button=0)
+        dialog.choose(self, None, self._delete_response, pet['id'])
+
+    def _delete_response(self, dialog, result, pet_id):
+        try:
+            if dialog.choose_finish(result) != 1:
+                return
+        except GLib.Error:
+            return
+        prefs.delete_pet(self.settings, pet_id)
+        self._refresh_pets()
+        if not self.settings['spritePets']:
+            self.pet_mode.set_selected(0)
+        else:
+            self.changed(immediate=True)
+
+    def _restore_presets(self):
+        removed = self.settings['removedPresets']
+        restored = [p for p in prefs.bundled_pets() if p['id'] in removed]
+        self.settings['spritePets'].extend(restored)
+        self.settings = prefs.normalize(self.settings)
+        self._refresh_pets()
+        self.changed(immediate=True)
 
     def _rename_pet(self, entry):
         pet = self._selected_pet()

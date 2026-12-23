@@ -95,12 +95,14 @@ Set `ORBIT_CODEX_DESKTOP` to your Desktop executable path if it is neither `code
 - The notification button opens a collapsed stack; scroll over it to cycle cards, or choose **Show all**.
 - Win + Y on another monitor moves the pet's overlay to that monitor.
 - **Settings → Appearance** lets you choose a sprite pet or customize the robot. Open **Animations → Sprite sheet** to upload a sheet for the selected state and set its frame count and facing.
+- In **Settings → Appearance → Sprite pet**, choose **Delete pet** and confirm to remove the selected pet and its settings. Image files stay on disk. **Restore built-in pets** brings back removed presets with their default settings. Deleting the last pet switches to the robot.
 - **Settings → Animations** lets you check the clips to use for each state. Orbit picks one checked clip when a state starts. Leave one checked to always use that clip. The play buttons preview clips without changing your choices. Changes save automatically.
+- Choose **The Knight** in **Settings → Appearance** for Hollow Knight’s little wanderer. The Knight charts caverns while working, checks the map while waiting and celebrates with a nail attack or a burst of Soul.
 - Hornet relaxes when idle, plays the Needolin while working and checks a map or waits for a reply when input is needed. Ongoing states loop. Done plays one 1.5-second flourish at the default speed, then returns to idle.
 - **Settings → General → Movement speed** sets the base travel speed from 150–1800 px/s (default 700). In **Animations → Running**, each slider adjusts one clip from 0.10× to 2.00× the base speed. Changes save automatically and apply on the next run. **Reset speeds** restores Hornet’s defaults of 0.40× for Measured stride, 0.80× for Quick run and 1.20× for Sprint. It keeps your checkboxes and playback FPS unchanged.
 - Walking follows your drag direction, while transparent empty space passes clicks through.
 
-The built-in robot needs no assets. Beatrice uses the upstream MIT license. Team Cherry owns the Hornet artwork. See [sprite sources and rebuild instructions](assets/library/SOURCES.md).
+The built-in robot needs no assets. Beatrice uses the upstream MIT license. Team Cherry owns the artwork for Hornet and the Knight. See [sprite sources and rebuild instructions](assets/library/SOURCES.md).
 
 ## Data and privacy
 

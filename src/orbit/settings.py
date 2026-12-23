@@ -118,7 +118,10 @@ def normalize(value=None):
     toolbar = list(dict.fromkeys(k for k in buttons if isinstance(k, str) and k in TOOLBAR)) if isinstance(buttons, list) else []
     if 'dance' not in value and toolbar == ['notes', 'usage', 'terminal', 'cards']:
         toolbar = list(DEFAULTS['toolbar'])
+    removed = value.get('removedPresets')
+    removed = [pid for pid in removed if isinstance(pid, str) and pid not in seen] if isinstance(removed, list) else []
     return {
+        'removedPresets': removed,
         'musicBar': value.get('musicBar') if value.get('musicBar') in ('music', 'usage', 'off') else 'music',
         'preferredPlayer': value.get('preferredPlayer', '') if isinstance(value.get('preferredPlayer'), str) else '',
         'dance': value.get('dance') is not False,
@@ -151,19 +154,40 @@ def _flea_minutes(value):
     return [low, high] if low else list(DEFAULTS['fleaMinutes'])
 
 
+def delete_pet(value, pet_id):
+    pets = value['spritePets']
+    index = next((i for i, pet in enumerate(pets) if pet['id'] == pet_id), None)
+    if index is None:
+        return
+    if any(p['id'] == pet_id for p in bundled_pets()):
+        value['removedPresets'].append(pet_id)
+    pets.pop(index)
+    if not pets:
+        value.update(activeSpritePet='', petMode='custom')
+    elif value['activeSpritePet'] == pet_id:
+        value['activeSpritePet'] = pets[min(index, len(pets) - 1)]['id']
+
+
 def load():
     try:
         with open(SETTINGS_FILE) as handle:
             loaded = normalize(json.load(handle))
     except (OSError, ValueError):
         loaded = None
+    presets = bundled_pets()
+    removed = (loaded or {}).get('removedPresets', [])
     if loaded is None or not loaded['spritePets']:
         base = loaded or {}
-        loaded = normalize({**base, 'spritePets': bundled_pets()})
+        loaded = normalize({**base, 'spritePets': [p for p in presets if p['id'] not in removed]})
     else:
         # Match by file as well as pet ID. Copies of the preset can use the
         # bundled sheets under another ID, and uploads have their own URLs.
-        presets = bundled_pets()
+        # Append new presets without replacing saved pets or changing the active one.
+        saved_ids = {pet['id'] for pet in loaded['spritePets']}
+        missing = [pet for pet in presets if pet['id'] not in saved_ids and pet['id'] not in removed]
+        if missing:
+            slots = 64 - len(loaded['spritePets'])
+            loaded['spritePets'].extend(normalize({'spritePets': missing[:slots]})['spritePets'])
         library = {pet['id']: _sheets(pet['spriteSheets']) for pet in presets}
         old_rates = {clip['sheet']: pet['previousFps'][state] for pet in presets
                      for state, clip in pet['spriteSheets'].items() if state in pet.get('previousFps', {})}

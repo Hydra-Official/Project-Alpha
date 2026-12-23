@@ -8,6 +8,16 @@ The [flea marker](../flea/) uses Team Cherry’s Hollow Knight: Silksong artwork
 
 Other personal pets with unspecified licenses are not bundled. Upload your own sheets in Settings.
 
+## Rebuilding The Knight
+
+Team Cherry owns the Hollow Knight artwork. The supplied `The Knight (Ghost)` playable character archive contains the original transparent frames under `the_knight/`. Keep the source ZIP local. Orbit only needs the eight packed sheets in `assets/knight/`.
+
+With Pillow installed, run the following from the project root to rebuild the sheets and named clips in `pets.json`. The builder retains the shared frame origin so the cloak, nail and wings can move independently of the feet.
+
+```sh
+python3 scripts/build-knight.py "PC _ Computer - Hollow Knight - Playable Characters - The Knight (Ghost).zip"
+```
+
 ## Rebuilding Hornet
 
 Orbit ships the eight ready-to-use sheets. The full source archive stays local and is excluded from Git and the installer. To rebuild, extract `DefaultHornetAtlases/` from Ilves15’s `Sprite.zip` (itch.io upload 16624152) under `assets/hornet/original/`, dropping the outer `Sprite/` folder.

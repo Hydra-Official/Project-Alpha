@@ -380,6 +380,55 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(loaded['walking']['fps'], 23)
         self.assertEqual(loaded['working']['sheet'], 'file:///custom.png')
 
+    def test_new_presets_preserve_the_active_pet_and_customizations(self):
+        hornet = next(p for p in settings.bundled_pets() if p['id'] == 'hornet')
+        hornet['name'] = 'Shaw'
+        settings.save({'spritePets': [hornet], 'activeSpritePet': 'hornet'})
+        value = settings.load()
+        self.assertEqual(value['activeSpritePet'], 'hornet')
+        self.assertEqual(value['spritePets'][0]['name'], 'Shaw')
+        settings.save(value)
+        self.assertEqual([p['id'] for p in settings.load()['spritePets']].count('knight'), 1)
+
+    def test_delete_preset_persists_and_keeps_custom_pet(self):
+        value = settings.normalize({'spritePets': [*settings.bundled_pets(), {'id': 'mine'}],
+                                    'activeSpritePet': 'knight'})
+        settings.delete_pet(value, 'knight')
+        self.assertEqual(value['activeSpritePet'], 'mine')
+        settings.save(value)
+        loaded = settings.load()
+        self.assertNotIn('knight', [pet['id'] for pet in loaded['spritePets']])
+        settings.delete_pet(loaded, 'mine')
+        self.assertEqual(loaded['removedPresets'], ['knight'])
+        self.assertEqual(loaded['activeSpritePet'], loaded['spritePets'][-1]['id'])
+
+    def test_delete_last_pet_keeps_robot_after_reload(self):
+        value = settings.normalize({'spritePets': settings.bundled_pets()})
+        for pet in list(value['spritePets']):
+            settings.delete_pet(value, pet['id'])
+        settings.save(value)
+        loaded = settings.load()
+        self.assertEqual(loaded['spritePets'], [])
+        self.assertEqual(loaded['activeSpritePet'], '')
+        self.assertEqual(loaded['petMode'], 'custom')
+        loaded['spritePets'] = settings.bundled_pets()
+        self.assertEqual(settings.normalize(loaded)['removedPresets'], [])
+
+    def test_knight_sheets_and_clip_timing(self):
+        pet = next(p for p in settings.bundled_pets() if p['id'] == 'knight')
+        self.assertEqual(set(pet['spriteSheets']), set(settings.STATES))
+        for state, sheet in pet['spriteSheets'].items():
+            with self.subTest(state=state):
+                frames, w, h, top, bottom, left, right = _frames(sheet)
+                self.assertTrue(0 < top < bottom < h and 0 < left < right < w)
+                clips = sheet['clips']
+                self.assertGreaterEqual(len(clips), 3)
+                self.assertEqual(set().union(*clips.values()), set(range(len(frames))))
+                if state == 'done':
+                    self.assertEqual({len(seq) / sheet['fps'] for seq in clips.values()}, {1.5})
+                if state == 'walking':
+                    self.assertEqual(set(clips), set(sheet['speedMultipliers']))
+
     def test_hornet_frames_fit_and_sequences_cover_the_sheet(self):
         pet = next(p for p in settings.bundled_pets() if p['id'] == 'hornet')
         for state, clip in pet['spriteSheets'].items():
