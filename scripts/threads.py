@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Read conversation names and identifiers from local agent history."""
-import contextlib,datetime,json,ntpath,os,pathlib,re,sqlite3,sys,urllib.parse
+import contextlib,datetime,json,os,pathlib,re,sqlite3,sys,urllib.parse
 
 LIMIT=300
-WINDOWS=sys.platform=='win32'
 
 def label(value):
     """Use human-readable labels, never tool output or injected context blocks."""
@@ -15,21 +14,7 @@ def timestamp(value):
     try:
         if isinstance(value,(int,float)):return value/1000 if value>100000000000 else value
         return datetime.datetime.fromisoformat(str(value).replace('Z','+00:00')).timestamp()
-    except (ValueError,TypeError,OverflowError,OSError):return 0  # Windows raises OSError for naive times before 1970
-
-def uri_path(uri):
-    """Windows workspace URIs look like file:///c%3A/Users/me/proj or file://server/share/proj."""
-    parts=urllib.parse.urlparse(uri);path=urllib.parse.unquote(parts.path)
-    if not WINDOWS or not path:return path
-    if re.match(r'/[A-Za-z]:(?:/|$)',path):path=path[1].upper()+':'+(path[3:] or '/')
-    elif parts.scheme=='file' and parts.netloc.lower() not in ('','localhost'):path='//'+parts.netloc+path
-    return ntpath.normpath(path)
-
-def local_path(value):
-    # Rust's canonicalize() gives verbatim paths like \\?\C:\work on Windows, which not every program accepts as a cwd.
-    if not WINDOWS or not isinstance(value,str):return value
-    if value[:8].upper()=='\\\\?\\UNC\\':return '\\'+value[7:]
-    return value[4:] if value.startswith('\\\\?\\') else value
+    except (ValueError,TypeError,OverflowError):return 0
 
 def log_records(file):
     """Bound work per session while retaining both its first prompt and latest rename."""
@@ -66,7 +51,7 @@ def claude_threads(home):
     for index in root.glob('*/sessions-index.json'):
         try:
             if index.stat().st_size>4*1024*1024:continue
-            data=json.loads(index.read_text(encoding='utf-8'));entries=data.get('entries',[]) if isinstance(data,dict) else []
+            data=json.loads(index.read_text());entries=data.get('entries',[]) if isinstance(data,dict) else []
             for entry in entries:
                 if isinstance(entry,dict):add(entry.get('sessionId') or entry.get('id'),entry)
         except (OSError,ValueError,TypeError):pass
@@ -98,9 +83,7 @@ def threads(provider,home=None):
         versions=lambda file:int(re.search(r'state_(\d+)\.sqlite$',file.name)[1]) if re.search(r'state_(\d+)\.sqlite$',file.name) else -1
         for database in sorted(root.glob('state_*.sqlite'),key=versions,reverse=True):
             try:
-                # On Windows resolve() turns a mapped drive into \\server\share, which SQLite rejects as a URI authority.
-                uri=(database.absolute() if WINDOWS else database.resolve()).as_uri()+'?mode=ro'
-                with contextlib.closing(sqlite3.connect(uri,uri=True,timeout=.5)) as c:
+                with contextlib.closing(sqlite3.connect(database.resolve().as_uri()+'?mode=ro',uri=True,timeout=.5)) as c:
                     columns={r[1] for r in c.execute('pragma table_info(threads)')}
                     if not {'id','cwd'}.issubset(columns):continue
                     origin='originator' if 'originator' in columns else "''"
@@ -120,19 +103,19 @@ def threads(provider,home=None):
                         desktop='desktop' in (client or '').lower()
                         cli=source=='cli' or client in ('codex-tui','codex_cli_rs','codex-cli')
                         if (provider=='codex-desktop' and desktop) or (provider=='codex-cli' and cli and not desktop):
-                            result.append({'id':identifier,'name':title or 'Untitled conversation','path':local_path(cwd)})
+                            result.append({'id':identifier,'name':title or 'Untitled conversation','path':cwd})
                             if len(result)>=LIMIT:break
                 break
             except sqlite3.Error:pass
     if provider=='claude':return claude_threads(home)
     if provider=='antigravity':
         try:
-            data=json.loads((home/'.gemini/antigravity-cli/cache/conversation_metadata.json').read_text(encoding='utf-8'))
+            data=json.loads((home/'.gemini/antigravity-cli/cache/conversation_metadata.json').read_text())
             for identifier,entry in sorted(data['conversations'].items(),key=lambda p:p[1].get('last_modified_time',''),reverse=True):
                 s=entry.get('summary',{})
                 if entry.get('is_internal') or s.get('Internal'):continue
                 uris=s.get('WorkspaceURIs') or []
-                cwd=uri_path(uris[0]) if uris else str(home)
+                cwd=urllib.parse.unquote(urllib.parse.urlparse(uris[0]).path) if uris else str(home)
                 result.append({'id':identifier,'name':s.get('Title') or 'Untitled conversation','path':cwd,'project':s.get('ProjectID')})
         except (OSError,ValueError,KeyError):pass
     return result

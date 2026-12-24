@@ -26,17 +26,10 @@ def capture(payload, directory):
         if os.path.exists(temporary):
             os.unlink(temporary)
 
-def state_home():
-    try:
-        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'src'))
-        from orbit.host import state_home
-        return state_home()
-    except Exception:
-        return pathlib.Path(os.environ.get('XDG_STATE_HOME', pathlib.Path.home()/'.local/state'))
-
 if __name__ == '__main__':
     try:
-        payload = json.loads(sys.stdin.buffer.read(1024*1024))
-        capture(payload, state_home() / 'agent-pet')
+        payload = json.loads(sys.stdin.read(1024*1024))
+        root = pathlib.Path(os.environ.get('XDG_STATE_HOME', pathlib.Path.home()/'.local/state')) / 'agent-pet'
+        capture(payload, root)
     except Exception:
         pass

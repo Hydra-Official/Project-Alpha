@@ -1,7 +1,7 @@
 /* Loaded above the user's GTK theme. */
 window.orbit { --toolbar-bg: #242022; }
 window.orbit, window.orbit > * { background: none; box-shadow: none; }
-window.orbit * { font-family: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif; color: #e1eeeb; font-size: 13px; }
+window.orbit * { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #e1eeeb; font-size: 13px; }
 window.orbit button { background: none; border: none; box-shadow: none; outline: none; min-height: 0; min-width: 0; padding: 0; margin: 0; text-shadow: none; -gtk-icon-shadow: none; }
 
 /* The toolbar collapses to a 32x6 quota bar while resting. */

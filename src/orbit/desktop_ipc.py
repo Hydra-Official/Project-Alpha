@@ -9,9 +9,6 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote
 
-from . import host
-
-UNSUPPORTED = "Sending to Codex Desktop isn't supported on Windows yet"
 THREAD = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.I)
 
 
@@ -27,9 +24,6 @@ def _endpoint():
 
 class DesktopClient:
     def __init__(self, endpoint=None):
-        if host.WINDOWS:
-            # CPython has no AF_UNIX on Windows, and Orbit doesn't know Desktop's Windows IPC endpoint.
-            raise RuntimeError(UNSUPPORTED)
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             self.sock.connect(str(endpoint or _endpoint()))

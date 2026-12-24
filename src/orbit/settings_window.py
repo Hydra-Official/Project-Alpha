@@ -11,7 +11,6 @@ gi.require_version('Gtk', '4.0')
 from gi.repository import GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 from . import settings as prefs  # noqa: E402
-from .host import WINDOWS  # noqa: E402
 from .music import player_name  # noqa: E402
 from .paths import STATE_DIR  # noqa: E402
 from .sprite import SpriteView, gait_speed  # noqa: E402
@@ -243,8 +242,7 @@ class SettingsWindow(Gtk.Window):
             sizes.append(_row(label, scale))
             self.terminal_scales[key] = scale
         page.append(sizes)
-        page.append(_label('Windows Terminal opens at this size next to the toolbar.' if WINDOWS else
-                           'Kitty fits the space above or below the toolbar.', 'muted'))
+        page.append(_label('Kitty fits the space above or below the toolbar.', 'muted'))
         return page
 
     def _reset_terminal_size(self):
