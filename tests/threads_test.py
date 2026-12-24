@@ -87,5 +87,34 @@ class ThreadsTest(unittest.TestCase):
         file=self.home/'.claude/projects/-work/sessions-index.json';file.parent.mkdir(parents=True);file.write_text('{broken')
         self.log('partial',[{'type':'system','cwd':'/work'}])
         self.assertEqual(module.threads('claude',self.home),[{'id':'partial','name':'Untitled conversation','path':'/work'}])
+    def test_claude_windows_project_folders_keep_the_recorded_cwd(self):
+        # C--Users-me-my-proj cannot be decoded (it could be my\proj or my-proj), so the logged cwd is the source.
+        file=self.home/'.claude/projects/C--Users-me-my-proj/win.jsonl';file.parent.mkdir(parents=True)
+        file.write_text(json.dumps({'type':'user','sessionId':'win','cwd':'C:\\Users\\me\\my-proj','message':{'content':'Fix build'}})+'\n')
+        with patch.object(module,'WINDOWS',True):
+            self.assertEqual(module.threads('claude',self.home),[{'id':'win','name':'Fix build','path':'C:\\Users\\me\\my-proj'}])
+    def test_windows_codex_cwd_drops_the_verbatim_prefix(self):
+        self.database(1,[('a','Local','','\\\\?\\C:\\Users\\me\\proj','cli','codex-tui',0,3,None),
+                         ('b','Share','','\\\\?\\UNC\\server\\share\\proj','cli','codex-tui',0,2,None),
+                         ('c','Plain','','D:\\work','cli','codex-tui',0,1,None)])
+        with patch.object(module,'WINDOWS',True):
+            self.assertEqual([r['path'] for r in module.threads('codex-cli',self.home)],['C:\\Users\\me\\proj','\\\\server\\share\\proj','D:\\work'])
+        self.assertEqual(module.threads('codex-cli',self.home)[0]['path'],'\\\\?\\C:\\Users\\me\\proj')
+    def test_antigravity_workspace_uris_become_windows_paths(self):
+        file=self.home/'.gemini/antigravity-cli/cache/conversation_metadata.json';file.parent.mkdir(parents=True)
+        uris=['file:///c%3A/Users/me/My%20Project','file://server/share/proj/']
+        file.write_text(json.dumps({'conversations':{f'c{i}':{'last_modified_time':f'2026-10-1{9-i}','summary':{'Title':f'T{i}','WorkspaceURIs':[uri]}}
+                                                     for i,uri in enumerate(uris)}}))
+        with patch.object(module,'WINDOWS',True):
+            self.assertEqual([r['path'] for r in module.threads('antigravity',self.home)],['C:\\Users\\me\\My Project','\\\\server\\share\\proj'])
+    def test_workspace_uri_paths(self):
+        with patch.object(module,'WINDOWS',True):
+            for uri,path in [('file:///D:/','D:\\'),('file:///d:','D:\\'),('file://localhost/c:/work/../app','C:\\app'),('file:///C:/%C3%BCber','C:\\über')]:
+                self.assertEqual(module.uri_path(uri),path)
+        self.assertEqual(module.uri_path('file:///home/me/My%20Project'),'/home/me/My Project')
+    def test_timestamps_windows_cannot_convert_are_ignored(self):
+        with patch.object(module,'datetime') as clock:
+            clock.datetime.fromisoformat.return_value.timestamp.side_effect=OSError(22,'Invalid argument')
+            self.assertEqual(module.timestamp('1960-01-01T00:00:00'),0)
 
 if __name__=='__main__':unittest.main()
