@@ -10,6 +10,9 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+from . import host
+from .paths import STATE_DIR
+
 MAX_USAGE_AGE = 30 * 60 * 1000
 
 
@@ -118,8 +121,12 @@ def normalize_claude(payload, stamp=None):
 
 
 def agy_usage():
+    command = host.command('agy')
+    if not command:
+        raise RuntimeError('AGY quota refresh failed')
     try:
-        out = subprocess.run(['agy', '-p', '/usage', '--output-format', 'json'], capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run([*command, '-p', '/usage', '--output-format', 'json'], capture_output=True, encoding='utf-8',
+                             errors='replace', timeout=30, **host.NO_WINDOW).stdout
         result = json.loads(out)
         groups = result['command']['data']['groups']
         if result.get('status') != 'SUCCESS':
@@ -134,12 +141,23 @@ def agy_usage():
 
 
 def codex_usage():
+    command = host.command('codex')
+    if not command:
+        raise RuntimeError('Codex could not start')
     try:
-        child = subprocess.Popen(['codex', 'app-server', '--stdio'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, text=True)
+        child = subprocess.Popen([*command, 'app-server', '--stdio'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, encoding='utf-8', errors='replace', **host.NO_WINDOW)
     except OSError:
         raise RuntimeError('Codex could not start')
-    timer = threading.Timer(20, child.kill)
+    def stop():
+        # npm installs run a native app-server under node, which keeps stdout open after node is killed.
+        # Closing stdin ends that server, so the read loop below always finishes.
+        try:
+            child.stdin.close()
+        except (OSError, ValueError):
+            pass
+        child.kill()
+    timer = threading.Timer(20, stop)
     timer.start()
 
     def send(value):
@@ -207,7 +225,7 @@ class ClaudeUsage:
         if now < self.retry_after:
             raise RuntimeError('Claude rate-limited the quota check; retrying in %d min' % max(1, round((self.retry_after - now) / 60000)))
         try:
-            token = json.loads(self.credentials.read_text())['claudeAiOauth']['accessToken']
+            token = json.loads(self.credentials.read_text(encoding='utf-8'))['claudeAiOauth']['accessToken']
         except (OSError, ValueError, KeyError, TypeError):
             raise RuntimeError('Claude Code sign-in not found')
         if not isinstance(token, str) or not token:
@@ -237,4 +255,4 @@ class ClaudeUsage:
         return usage
 
 
-claude_usage = ClaudeUsage(Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state') / 'agent-pet/claude-usage.json')
+claude_usage = ClaudeUsage(STATE_DIR / 'claude-usage.json')

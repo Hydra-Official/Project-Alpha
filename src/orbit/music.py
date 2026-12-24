@@ -1,8 +1,12 @@
-"""Follow desktop media players over the session bus and read the active track position on demand."""
+"""Follow desktop media players and read the active track position on demand.
+
+On Linux, players are MPRIS services on the session bus. music_windows.py follows Windows media sessions."""
 import gi
 
 gi.require_version('Gtk', '4.0')
 from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+
+from . import host  # noqa: E402
 
 PREFIX = 'org.mpris.MediaPlayer2.'
 PATH = '/org/mpris/MediaPlayer2'
@@ -26,17 +30,19 @@ def progress(position, length):
 
 
 def player_name(player):
-    return player.get_name()[len(PREFIX):].split('.')[0] if player else ''
+    if isinstance(player, Gio.DBusProxy):
+        return player.get_name()[len(PREFIX):].split('.')[0]
+    return player.name if player else ''
 
 
-class MusicPanel(Gtk.Box):
-    def __init__(self, connection, on_playback, preferred=""):
+class Panel(Gtk.Box):
+    """The music labels, buttons and player selection. Subclasses provide _status, _labels and _controls."""
+
+    def __init__(self, on_playback, preferred=''):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=['music'])
         self.on_playback = on_playback
         self.preferred = preferred
-        self.reading = False
         self.players = {}
-        self.pending = {}
         self.current = None
         self.playing = False
         self.source, self.title, self.artist = [
@@ -57,6 +63,47 @@ class MusicPanel(Gtk.Box):
             controls.append(button)
             self.buttons[command] = button
         self.buttons['PlayPause'].add_css_class('play')
+
+    def close(self):
+        """Stop following players before the application exits."""
+
+    def prefer(self, name):
+        if name != self.preferred:
+            self.preferred = name
+            self._refresh()
+
+    def _rank(self, player):
+        state = self._status(player)
+        return state == 'Playing', state == 'Paused', player_name(player) == self.preferred, player is self.current
+
+    def _refresh(self, *_):
+        # Retain the selected player on pause unless another is playing.
+        self.current = player = max(self.players.values(), default=None, key=self._rank)
+        state = self._status(player)
+        playing = state == 'Playing'
+        title, artist = self._labels(player)
+        name = player_name(player)
+        self.source.set_text(f'{state}  ·  {name}' if player else 'Music')
+        self.title.set_text(title or name or 'No player connected')
+        self.artist.set_text(artist if player else 'Start music in a desktop app or browser')
+        play = self.buttons['PlayPause']
+        label = 'Pause' if playing else 'Play'
+        play.set_icon_name('media-playback-pause-symbolic' if playing else 'media-playback-start-symbolic')
+        play.set_tooltip_text(label)
+        play.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        enabled = self._controls(player, playing) if player else {}
+        for command, button in self.buttons.items():
+            button.set_sensitive(bool(enabled.get(command)))
+        if self.playing != playing:
+            self.playing = playing
+            self.on_playback()
+
+
+class MprisPanel(Panel):
+    def __init__(self, connection, on_playback, preferred=''):
+        super().__init__(on_playback, preferred)
+        self.reading = False
+        self.pending = {}
         self._refresh()
         if connection:
             connection.signal_subscribe(BUS, BUS, 'NameOwnerChanged', '/org/freedesktop/DBus',
@@ -105,11 +152,6 @@ class MusicPanel(Gtk.Box):
         Gio.DBusProxy.new(connection, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None,
                           name, PATH, PLAYER, None, ready)
 
-    def prefer(self, name):
-        if name != self.preferred:
-            self.preferred = name
-            self._refresh()
-
     def track(self):
         player = self.current
         if status(player) not in ('Playing', 'Paused'):
@@ -155,29 +197,18 @@ class MusicPanel(Gtk.Box):
         player.call('org.freedesktop.DBus.Properties.Get', GLib.Variant('(ss)', (PLAYER, 'Position')),
                     Gio.DBusCallFlags.NO_AUTO_START, 900, None, received)
 
-    def _refresh(self, *_):
-        # Retain the selected player on pause unless another is playing.
-        self.current = player = max(self.players.values(), default=None, key=lambda p: (
-            status(p) == 'Playing', status(p) == 'Paused', player_name(p) == self.preferred, p is self.current))
-        playing = status(player) == 'Playing'
+    def _status(self, player):
+        return status(player)
+
+    def _labels(self, player):
         metadata = property_value(player, 'Metadata', {})
-        artists = metadata.get('xesam:artist') or []
-        name = player_name(player)
-        self.source.set_text(f'{status(player)}  ·  {name}' if player else 'Music')
-        self.title.set_text(metadata.get('xesam:title') or name or 'No player connected')
-        self.artist.set_text(', '.join(artists) if player else 'Start music in a desktop app or browser')
-        play = self.buttons['PlayPause']
-        label = 'Pause' if playing else 'Play'
-        play.set_icon_name('media-playback-pause-symbolic' if playing else 'media-playback-start-symbolic')
-        play.set_tooltip_text(label)
-        play.update_property([Gtk.AccessibleProperty.LABEL], [label])
-        for command, capability in [('Previous', 'CanGoPrevious'), ('Next', 'CanGoNext'),
-                                    ('PlayPause', 'CanPause' if playing else 'CanPlay')]:
-            self.buttons[command].set_sensitive(bool(player and property_value(player, 'CanControl', True)
-                                                     and property_value(player, capability, True)))
-        if self.playing != playing:
-            self.playing = playing
-            self.on_playback()
+        return metadata.get('xesam:title'), ', '.join(metadata.get('xesam:artist') or [])
+
+    def _controls(self, player, playing):
+        control = property_value(player, 'CanControl', True)
+        return {command: bool(control and property_value(player, capability, True))
+                for command, capability in [('Previous', 'CanGoPrevious'), ('Next', 'CanGoNext'),
+                                            ('PlayPause', 'CanPause' if playing else 'CanPlay')]}
 
     def _command(self, button, command):
         def finished(player, result):
@@ -189,3 +220,15 @@ class MusicPanel(Gtk.Box):
 
         if self.current:
             self.current.call(command, None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None, finished)
+
+
+if not host.WINDOWS:
+    MusicPanel = MprisPanel
+
+
+def __getattr__(name):
+    # music_windows builds on Panel, so the Windows panel is imported only when first used.
+    if name == 'MusicPanel':
+        from .music_windows import WindowsPanel
+        return WindowsPanel
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')

@@ -1,6 +1,6 @@
 # Project-Alpha
 
-**Orbit** is a native GTK 4 desktop companion for coding agents on Linux and Hyprland. One pet shows Claude Code, Codex CLI, Codex Desktop and AGY CLI activity. Customize its toolbar with Quick notes, music controls, a Kitty terminal, messages, usage meters and task cards.
+**Orbit** is a native GTK 4 desktop companion for coding agents on Linux with Hyprland, and on Windows. One pet shows Claude Code, Codex CLI, Codex Desktop and AGY CLI activity. Customize its toolbar with Quick notes, music controls, a Kitty terminal, messages, usage meters and task cards.
 
 ## Screenshots
 
@@ -71,6 +71,29 @@ The **Usage** button stays on the toolbar while enabled. If a refresh fails, Orb
 
 Set `ORBIT_CODEX_DESKTOP` to your Desktop executable path if it is neither `codex-desktop` nor `chatgpt`. These must also be present in the Hyprland login environment for autostart.
 
+### Windows
+
+Orbit also runs on Windows 10 and 11 with GTK 4 from [MSYS2](https://www.msys2.org/). Install MSYS2, open the **MSYS2 UCRT64** shell and run:
+
+```sh
+pacman -S --needed git mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-python-gobject mingw-w64-ucrt-x86_64-python-cairo mingw-w64-ucrt-x86_64-python-markdown-it-py mingw-w64-ucrt-x86_64-librsvg mingw-w64-ucrt-x86_64-webp-pixbuf-loader
+git clone https://github.com/Hydra-Official/Project-Alpha.git
+cd Project-Alpha
+python install.py
+```
+
+The installer copies Orbit to `%LOCALAPPDATA%\Orbit\app`, adds **Orbit** to the Start menu and the Startup folder, and launches it. Open **Orbit** from the Start menu to launch it or toggle its visibility. The `--check`, `--no-autostart`, `--autostart`, `--no-start` and `--hooks` options work as on Linux. `--config` is Linux only.
+
+To update, quit Orbit from its tray icon, then run `git pull --ff-only` and `python install.py` in the checkout. To uninstall, quit Orbit and run `python uninstall.py`. The installer won't replace or remove a running copy.
+
+Some features work differently on Windows:
+
+- **Terminal** opens Windows Terminal in its own window next to the toolbar, or PowerShell if Windows Terminal is missing. Later clicks add a tab to that window, wherever you moved it. Docking the terminal under the toolbar needs Kitty and only works on Linux.
+- **Music** controls apps that appear in the Windows media controls. It uses a Windows PowerShell helper, which some work PCs block. The panel then shows **Media controls stopped**.
+- **Win + Y** drops a flea at the cursor. If Windows has reserved that shortcut, Orbit uses **Ctrl + Alt + Y** instead and notes which one it got in `orbit.log`.
+- Codex CLI conversations reopen in a new terminal window. Sending messages to Codex Desktop isn't supported on Windows yet.
+- Settings, notes and hook events are stored in `%LOCALAPPDATA%\Orbit\state\agent-pet`. Errors are written to `orbit.log` in the same folder.
+
 ## Use
 
 - Click the pet to toggle the toolbar. Dragging the pet keeps the toolbar open or collapsed as you left it.
@@ -106,7 +129,7 @@ The built-in robot needs no assets. Beatrice uses the upstream MIT license. Team
 
 ## Data and privacy
 
-Quick notes, settings, uploaded sprites and hook events stay in `$XDG_STATE_HOME/agent-pet` (default `~/.local/state/agent-pet`). Orbit reads local agent metadata and session logs. Hooks retain task labels and short prompt snippets, which can contain private information. Quota and message operations invoke your authenticated local agent tools; those tools may contact their services. Orbit exposes no remote server.
+Quick notes, settings, uploaded sprites and hook events stay in `$XDG_STATE_HOME/agent-pet` (default `~/.local/state/agent-pet`, or `%LOCALAPPDATA%\Orbit\state\agent-pet` on Windows). Orbit reads local agent metadata and session logs. Hooks retain task labels and short prompt snippets, which can contain private information. Quota and message operations invoke your authenticated local agent tools; those tools may contact their services. Orbit exposes no remote server.
 
 Orbit stores the notebook in `quick-notes.json` in that directory. Older notes keep their previous display names when upgraded. Their contents are preserved. On first use, Orbit imports the old `quick-notes.txt` scratchpad and leaves the original file as a backup. Once a notebook has been saved, the backup is ignored even if you delete every note. Preview renders Markdown locally. HTML stays literal and links display their destination.
 
@@ -124,7 +147,7 @@ python3 tests/ui/notes_gtk.py  # needs a GTK display
 python3 tests/ui/usage_gtk.py  # needs a GTK display
 ```
 
-This is an experimental Hyprland application, tested on Arch Linux. The installer was also tested with Hyprland 0.57.2. Other Linux distributions and multi-monitor layouts still need broader testing. Windows, macOS, legacy Hyprland and other compositors are not supported.
+This is an experimental Hyprland application, tested on Arch Linux. The installer was also tested with Hyprland 0.57.2. Other Linux distributions and multi-monitor layouts still need broader testing. The Windows version is new and still needs testing on real Windows systems. macOS, legacy Hyprland and other compositors are not supported.
 
 ## Repository layout
 
