@@ -1,5 +1,5 @@
 window.orbit-settings, .orbit-settings headerbar {
-  color: #f2f4f7; background: #14171f; font-family: "Inter", "Noto Sans", "Segoe UI", sans-serif;
+  color: #f2f4f7; background: #14171f; font-family: "Inter", "Noto Sans", sans-serif;
   font-size: 14px;
 }
 .orbit-settings headerbar { padding: 6px 12px; border-bottom: 1px solid #2b303d; box-shadow: none; }

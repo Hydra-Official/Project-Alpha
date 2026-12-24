@@ -1,14 +1,11 @@
 """Per-user locations, Hyprland configuration and optional agent hooks."""
 import json
-import ntpath
 import os
 import re
 import shlex
 import subprocess
-import sys
 from pathlib import Path
 
-WINDOWS = sys.platform == 'win32'
 ROOT = Path(__file__).resolve().parents[1]
 HOME = Path.home()
 CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', HOME / '.config'))
@@ -17,16 +14,6 @@ STATE = Path(os.environ.get('XDG_STATE_HOME', HOME / '.local/state')) / 'agent-p
 APP = DATA / 'orbit/app'
 COMMAND = HOME / '.local/bin/orbit'
 DESKTOP = DATA / 'applications/foundation.orbit.AgentPet.desktop'
-# Hooks run this interpreter. On Windows python3 is rarely on PATH, so use the installer's own.
-PYTHON = 'python3'
-if WINDOWS:
-    sys.path.insert(0, str(ROOT / 'src'))
-    from orbit.host import state_home  # noqa: E402
-
-    APP = Path(os.environ.get('LOCALAPPDATA') or HOME / 'AppData/Local') / 'Orbit/app'
-    STATE = state_home() / 'agent-pet'
-    _console = Path(sys.executable).with_name('python.exe')
-    PYTHON = str(_console if _console.is_file() else Path(sys.executable))
 MANIFEST = STATE / 'install.json'
 LEGACY = STATE / 'portable-install.json'
 START, END = '-- BEGIN Orbit', '-- END Orbit'
@@ -35,7 +22,7 @@ START, END = '-- BEGIN Orbit', '-- END Orbit'
 def installation():
     for path in (MANIFEST, LEGACY):
         if path.is_file():
-            return json.loads(path.read_text(encoding='utf-8'))
+            return json.loads(path.read_text())
     return {}
 
 
@@ -72,46 +59,26 @@ def hook_paths(record):
             Path(record.get('agy', HOME / '.gemini/config/hooks.json')).resolve())
 
 
-_PYTHON_NAME = re.compile(r'python(?:w|3(?:\.\d+)?)?(?:\.exe)?', re.I)
-
-
-def _script_key(path):
-    # Windows paths compare without case and with either slash.
-    return ntpath.normcase(ntpath.normpath(str(path))) if WINDOWS else str(path)
-
-
 def hook_edits(record, enable):
     """Replace only commands installed by Orbit, including the previous checkout path."""
     claude, agy = hook_paths(record)
     roots = {ROOT, APP, Path(record.get('root', ROOT))}
-    scripts = {_script_key(root / name) for root in roots for name in ('emit.py', 'scripts/emit.py')}
+    scripts = {str(root / name) for root in roots for name in ('emit.py', 'scripts/emit.py')}
 
     def owned(hook):
-        if WINDOWS and isinstance(hook.get('args'), list):
-            return bool(hook['args']) and isinstance(hook['args'][0], str) and _script_key(hook['args'][0]) in scripts
         try:
             args = shlex.split(hook.get('command', ''))
         except ValueError:
             return False
-        if WINDOWS:
-            return len(args) >= 2 and bool(_PYTHON_NAME.fullmatch(ntpath.basename(args[0]))) and _script_key(args[1]) in scripts
         return len(args) >= 2 and args[0] == 'python3' and args[1] in scripts
 
     def command(provider, status):
-        emit = APP / 'scripts/emit.py'
-        if WINDOWS and provider == 'claude':
-            # Exec form: Claude Code starts Python itself, so neither Git Bash nor PowerShell parses the paths.
-            return {'type': 'command', 'command': PYTHON, 'args': [str(emit), provider, status], 'timeout': 3}
-        if WINDOWS:
-            # Forward slashes in double quotes read the same in cmd.exe and Git Bash.
-            cmd = ' '.join(['"%s"' % Path(PYTHON).as_posix(), '"%s"' % emit.as_posix(), provider, status])
-            return {'type': 'command', 'command': cmd, 'timeout': 3}
-        cmd = shlex.join([PYTHON, str(emit), provider, status])
+        cmd = shlex.join(['python3', str(APP / 'scripts/emit.py'), provider, status])
         return {'type': 'command', 'command': cmd, 'timeout': 3}
 
     edits = {}
     if enable or claude.is_file():
-        data = json.loads(claude.read_text(encoding='utf-8')) if claude.exists() else {}
+        data = json.loads(claude.read_text()) if claude.exists() else {}
         hooks = data.setdefault('hooks', {})
         events = {'UserPromptSubmit': 'working', 'PreToolUse': 'working', 'PostToolUse': 'working',
                   'Notification': 'waiting', 'Stop': 'done', 'SessionEnd': 'idle'}
@@ -135,7 +102,7 @@ def hook_edits(record, enable):
                 hooks.pop(event, None)
         edits[claude] = json.dumps(data, indent=2) + '\n'
     if enable or agy.is_file():
-        data = json.loads(agy.read_text(encoding='utf-8')) if agy.exists() else {}
+        data = json.loads(agy.read_text()) if agy.exists() else {}
         key = 'orbit-agent-pet'
         if key in data:
             entry = data[key]

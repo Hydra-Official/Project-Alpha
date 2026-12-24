@@ -1,6 +1,6 @@
 # Architecture
 
-Orbit runs as one GTK 4 application on Hyprland and on Windows. On Linux, the launcher preloads the layer-shell library before Wayland initializes. GTK registers the application as `foundation.orbit.AgentPet` on the session bus. Launching it again toggles the existing window.
+Orbit runs as one GTK 4 application on Hyprland. The launcher preloads the layer-shell library before Wayland initializes. GTK registers the application as `foundation.orbit.AgentPet` on the session bus. Launching it again toggles the existing window.
 
 ## Application
 
@@ -16,13 +16,3 @@ Orbit runs as one GTK 4 application on Hyprland and on Windows. On Linux, the la
 The root Python commands invoke the corresponding scripts in `scripts/`. The installer checks the Python imports, GTK libraries, sprite files and the Hyprland Lua API. `deploy.py` stages a copy under the XDG data directory, installs the command and desktop entry, and keeps the previous copy until configuration reload succeeds. `integration.py` manages the Lua block and optional agent hooks.
 
 The installed copy includes the application, runtime assets, helper scripts and uninstaller. The checkout, sprite source pack and maintainer tooling are unnecessary at runtime. Uninstall preserves user state and backups.
-
-## Windows
-
-`orbit.pyw` starts the same application under `pythonw.exe` from MSYS2 UCRT64. It has no console, so output goes to `orbit.log` in the state folder. `host.py` holds what both builds share: the state folder (`%LOCALAPPDATA%\Orbit\state` on Windows), hidden console windows for helper processes, and agent CLI lookup. npm installs agent CLIs as `.cmd` files, and cmd.exe would parse a prompt passed to one, so Orbit runs the script behind it directly.
-
-- `overlay_windows.py` replaces the layer surface with a topmost window over the monitor's work area. Windows can't pass clicks through part of a window to another app, so Orbit turns click-through on whenever the cursor leaves the pet and its controls.
-- `shell_windows.py` provides the single-instance mutex, the tray icon and the Win + Y hotkey. A second launch reaches the running copy over a loopback connection whose port and token are in `control.json`.
-- `music_windows.py` reads Windows media sessions through `media.ps1`, a PowerShell helper that exits when Orbit closes its input.
-- `terminal_windows.py` opens Windows Terminal beside the toolbar.
-- `scripts/install_windows.py` stages the copy in `%LOCALAPPDATA%\Orbit\app` and creates the Start menu and Startup shortcuts. Windows can't replace a folder that is in use, so the installer refuses to run while Orbit is open.

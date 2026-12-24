@@ -66,7 +66,7 @@ class NotificationFeed:
 
     def _load(self):
         try:
-            data = json.loads(FILE.read_text(encoding='utf-8'))
+            data = json.loads(FILE.read_text())
         except (OSError, ValueError):
             return
         for item in (data if isinstance(data, list) else [])[-MAX_TRACKED:]:
@@ -78,7 +78,7 @@ class NotificationFeed:
     def save(self):
         try:
             STATE_DIR.mkdir(parents=True, exist_ok=True)
-            FILE.write_text(json.dumps(list(self.records.values())), encoding='utf-8')
+            FILE.write_text(json.dumps(list(self.records.values())))
         except OSError:
             pass
 

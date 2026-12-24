@@ -3,8 +3,7 @@ import json
 import math
 import os
 import re
-from urllib.parse import urlparse
-from urllib.request import url2pathname
+from urllib.parse import unquote, urlparse
 
 from .paths import ROOT, SETTINGS_FILE, STATE_DIR
 
@@ -81,13 +80,12 @@ def _sheets(value):
 def sheet_path(sheet):
     """Resolve a sheet reference (file:// URL or repository-relative path) to a file path."""
     if sheet.startswith('file:'):
-        # On Windows, file:///C:/x maps to C:\x rather than /C:/x.
-        return url2pathname(urlparse(sheet).path)
+        return unquote(urlparse(sheet).path)
     return str(ROOT / sheet)
 
 
 def bundled_pets():
-    with open(ROOT / 'assets/library/pets.json', encoding='utf-8') as handle:
+    with open(ROOT / 'assets/library/pets.json') as handle:
         pets = json.load(handle)
     for pet in pets:
         for sheet in pet['spriteSheets'].values():
@@ -172,7 +170,7 @@ def delete_pet(value, pet_id):
 
 def load():
     try:
-        with open(SETTINGS_FILE, encoding='utf-8') as handle:
+        with open(SETTINGS_FILE) as handle:
             loaded = normalize(json.load(handle))
     except (OSError, ValueError):
         loaded = None
@@ -228,6 +226,6 @@ def save(value):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = SETTINGS_FILE.with_suffix('.tmp')
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+    with os.fdopen(fd, 'w') as handle:
         json.dump(value, handle, indent=2)
     tmp.replace(SETTINGS_FILE)
