@@ -1,14 +1,27 @@
 """Collect agent activity from Codex session logs and hook events."""
+import csv
 import json
 import os
 import subprocess
+import threading
 from pathlib import Path
 
+from . import host
 from .store import codex_event, now_ms
 from .usage import normalize_agy, normalize_codex
 
 ROOT = Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')) / 'sessions'
 TAIL_WINDOW = 262144
+
+
+def _process_names():
+    if not host.WINDOWS:
+        return set(subprocess.run(['ps', '-eo', 'comm='], capture_output=True, text=True, timeout=2).stdout.lower().split())
+    # A full path, because CreateProcess searches the current directory before System32.
+    tasklist = os.path.join(os.environ.get('SystemRoot') or r'C:\Windows', 'System32', 'tasklist.exe')
+    out = subprocess.run([tasklist, '/fo', 'csv', '/nh'], capture_output=True, encoding='utf-8', errors='replace',
+                         timeout=5, **host.NO_WINDOW).stdout
+    return {row[0].lower().removesuffix('.exe') for row in csv.reader(out.splitlines()) if row}
 
 
 def _jsonl_files(root):
@@ -30,7 +43,7 @@ class Activity:
         try:
             file = self.state_dir / 'agy-usage.json'
             if file.stat().st_size < 32768:
-                usage = normalize_agy(json.loads(file.read_text()))
+                usage = normalize_agy(json.loads(file.read_text(encoding='utf-8')))
                 if usage and usage['time'] > (self.store.usage.get('antigravity') or {}).get('time', 0):
                     self.store.usage['antigravity'] = usage
         except (OSError, ValueError):
@@ -63,7 +76,7 @@ class Activity:
                     continue
                 self.event_times[file] = stat.st_mtime_ns
                 if stat.st_size < 16384:
-                    self.store.update(json.loads(file.read_text()))
+                    self.store.update(json.loads(file.read_text(encoding='utf-8')))
             except (OSError, ValueError):
                 pass
 
@@ -116,9 +129,16 @@ class Activity:
             pass
 
     def _processes(self):
+        if host.WINDOWS:
+            # tasklist takes a few hundred milliseconds, too long to block the GTK main loop.
+            threading.Thread(target=self._scan_processes, daemon=True).start()
+        else:
+            self._scan_processes()
+
+    def _scan_processes(self):
         try:
-            names = set(subprocess.run(['ps', '-eo', 'comm='], capture_output=True, text=True, timeout=2).stdout.lower().split())
-        except (OSError, subprocess.SubprocessError):
+            names = _process_names()
+        except (OSError, csv.Error, subprocess.SubprocessError):
             return
         self.store.online = {
             'claude': 'claude' in names, 'codex-cli': 'codex' in names,
