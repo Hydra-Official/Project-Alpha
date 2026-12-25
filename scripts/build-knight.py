@@ -91,7 +91,8 @@ def pack(archive, state, fps, variants):
         sheet.paste(pose, (index % columns * WIDTH + left - 25, index // columns * HEIGHT + top - 28))
     target = ASSETS / 'knight' / f'{state}.png'
     sheet.save(target)
-    config = {'sheet': str(target.relative_to(ASSETS.parent)), 'name': 'The Knight · ' + ' / '.join(clips),
+    # Forward slashes: pets.json is shared, and a Windows build would otherwise write backslashes into it.
+    config = {'sheet': target.relative_to(ASSETS.parent).as_posix(), 'name': 'The Knight · ' + ' / '.join(clips),
               'frames': len(indices), 'columns': columns, 'fps': fps, 'clips': clips}
     if state == 'walking':
         config['speedMultipliers'] = SPEEDS
@@ -103,11 +104,13 @@ def main(path):
     with ZipFile(path) as archive:
         sheets = {state: pack(archive, state, fps, variants)
                   for state, (fps, variants) in animations(archive).items()}
-    pets = [pet for pet in json.loads(LIBRARY.read_text()) if pet['id'] != 'knight']
+    # Windows defaults to its ANSI code page, which would write the '·' in sheet names as one invalid byte.
+    pets = [pet for pet in json.loads(LIBRARY.read_text(encoding='utf-8')) if pet['id'] != 'knight']
     pets.append({'id': 'knight', 'name': 'The Knight', 'facing': 'left', 'offsetY': 2, 'spriteSheets': sheets})
     # Match build-hornet.cjs's compact timelines.
     data = json.dumps(pets, indent=2, ensure_ascii=False)
-    LIBRARY.write_text(re.sub(r'\[\s*\d+(?:,\s*\d+)*\s*\]', lambda m: ''.join(m[0].split()), data) + '\n')
+    LIBRARY.write_text(re.sub(r'\[\s*\d+(?:,\s*\d+)*\s*\]', lambda m: ''.join(m[0].split()), data) + '\n',
+                       encoding='utf-8', newline='\n')
 
 
 if __name__ == '__main__':

@@ -13,9 +13,17 @@ gi.require_version('Gdk', '4.0')
 gi.require_version('Gtk', '4.0')
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
+from . import host  # noqa: E402
 from .paths import ROOT  # noqa: E402
-from .tray import Tray  # noqa: E402
 from .window import PetWindow, set_ui_scale  # noqa: E402
+
+if host.WINDOWS:
+    from . import shell_windows  # noqa: E402
+else:
+    from .tray import Tray  # noqa: E402
+
+# A launch racing this one's startup wants the pet shown, so early toggles do not hide it again.
+STARTUP_GRACE = 2
 
 
 def control_path():
@@ -23,9 +31,20 @@ def control_path():
     return Path(base) / 'orbit-agent-pet-control.sock'
 
 
+def ui_factor(scales, override=None, dpi=96):
+    """Hyprland undoes the monitor scale to keep the same physical size. Windows follows display scaling,
+    but GTK scales by whole numbers there (1 at 125 % and 150 %), so Orbit adds the remainder."""
+    if override:
+        return float(override)
+    scale = max(scales, default=1)
+    return dpi / 96 / scale if host.WINDOWS else 1 / scale
+
+
 class OrbitApp(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id='foundation.orbit.AgentPet', flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+        # Windows has no dependable session bus; shell_windows provides the single instance there.
+        flags = Gio.ApplicationFlags.NON_UNIQUE if host.WINDOWS else Gio.ApplicationFlags.DEFAULT_FLAGS
+        super().__init__(application_id='foundation.orbit.AgentPet', flags=flags)
         self.window = None
         for name, callback in (('hide', lambda *_: self.toggle(False)), ('show', lambda *_: self.toggle(True)),
                                ('reset-position', lambda *_: self.window.reset_position()),
@@ -38,10 +57,10 @@ class OrbitApp(Gtk.Application):
         Gtk.Application.do_startup(self)
         # Scale the stylesheet with the UI factor (see window.set_ui_scale).
         monitors = Gdk.Display.get_default().get_monitors()
-        scale = max((monitors.get_item(i).get_scale() for i in range(monitors.get_n_items())), default=1)
-        factor = float(os.environ.get('ORBIT_UI_SCALE') or 1 / scale)
+        factor = ui_factor([monitors.get_item(i).get_scale() for i in range(monitors.get_n_items())],
+                           os.environ.get('ORBIT_UI_SCALE'), shell_windows.system_dpi() if host.WINDOWS else 96)
         set_ui_scale(factor)
-        text = (ROOT / 'src/orbit/style.css').read_text()
+        text = (ROOT / 'src/orbit/style.css').read_text(encoding='utf-8')
         text = re.sub(r'(-?\d+(?:\.\d+)?)px', lambda m: '%gpx' % round(float(m[1]) * factor, 2), text)
         css = Gtk.CssProvider()
         css.load_from_string(text)
@@ -56,11 +75,20 @@ class OrbitApp(Gtk.Application):
             return
         self.window = PetWindow(self)
         self.window.present()
+        title = self.window.settings['petName'] + ' · your agent companion'
+        items = [('Show companion', lambda: self.toggle(True)), ('Hide companion', lambda: self.toggle(False)),
+                 ('Settings', self.window.show_settings), None, ('Quit Orbit', self.quit)]
+        activate = lambda: self.toggle(not self.window.get_visible())  # noqa: E731
+        if host.WINDOWS:
+            self._shown_at = time.monotonic()
+            try:
+                self.tray = shell_windows.Tray(title, items, activate, self._summon_screen, on_end_session=self.quit)
+            except OSError as error:
+                self.tray = None
+                print(f'Orbit: no tray icon or summon shortcut ({error})', file=sys.stderr)
+            return
         try:
-            self.tray = Tray(self.window.settings['petName'] + ' · your agent companion', [
-                ('Show companion', lambda: self.toggle(True)), ('Hide companion', lambda: self.toggle(False)),
-                ('Settings', self.window.show_settings), None, ('Quit Orbit', self.quit)],
-                lambda: self.toggle(not self.window.get_visible()))
+            self.tray = Tray(title, items, activate)
         except GLib.Error:
             self.tray = None
 
@@ -70,10 +98,17 @@ class OrbitApp(Gtk.Application):
             self.window.notes.flush()
             self.window.save_position()
             self.window.feed.save()
-        try:
-            os.unlink(control_path())
-        except OSError:
-            pass
+            getattr(self.window.music, 'close', lambda: None)()
+        if host.WINDOWS:
+            # The tray goes last: closing it lets a held WM_ENDSESSION return, and Windows may then end Orbit.
+            for part in (getattr(self, '_channel', None), getattr(self, 'tray', None)):
+                if part:
+                    part.close()
+        else:
+            try:
+                os.unlink(control_path())
+            except OSError:
+                pass
         Gtk.Application.do_shutdown(self)
 
     def toggle(self, visible):
@@ -84,6 +119,13 @@ class OrbitApp(Gtk.Application):
         self.window.set_visible(visible)
 
     def _listen(self):
+        if host.WINDOWS:
+            try:
+                self._channel = shell_windows.ControlServer(self._control)
+            except (GLib.Error, OSError) as error:
+                self._channel = None
+                print(f'Orbit: no control channel; a second launch cannot toggle the pet ({error})', file=sys.stderr)
+            return
         path = control_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.is_socket():
@@ -116,6 +158,29 @@ class OrbitApp(Gtk.Application):
                     pass
         return True
 
+    def _control(self, request):
+        """Windows control channel requests, already validated by shell_windows.parse_request."""
+        if not self.window:
+            return False
+        if request['type'] == 'summon':
+            return self._summon_screen(request['x'], request['y'])
+        recent = time.monotonic() - getattr(self, '_shown_at', 0) < STARTUP_GRACE
+        self.toggle(recent or not self.window.get_visible())
+        return True
+
+    def _summon_screen(self, x, y):
+        """Drop a flea at Windows screen coordinates (GetCursorPos in this system DPI aware process)."""
+        summon = getattr(self.window, 'summon_screen_point', None)
+        return bool(summon and summon(x, y))
+
 
 def main():
-    return OrbitApp().run(sys.argv)
+    if not host.WINDOWS:
+        return OrbitApp().run(sys.argv)
+    release = shell_windows.claim_instance()
+    if release is None:
+        return 0
+    try:
+        return OrbitApp().run(sys.argv)
+    finally:
+        release()

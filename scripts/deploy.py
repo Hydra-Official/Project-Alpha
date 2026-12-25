@@ -18,15 +18,16 @@ FLEA_FILES = ('assets/flea/flea-animated.webp', 'assets/flea/Flea.png')
 def stage(destination):
     """Copy the runtime only, excluding source atlases, tests and caches."""
     files = [Path(name) for name in (
-        'start.sh', 'install.py', 'uninstall.py', 'scripts/install.py', 'scripts/uninstall.py',
+        'start.sh', 'orbit.pyw', 'install.py', 'uninstall.py', 'scripts/install.py', 'scripts/uninstall.py',
+        'scripts/install_windows.py', 'scripts/uninstall_windows.py',
         'scripts/integration.py', 'scripts/deploy.py', 'scripts/emit.py', 'scripts/summon.py',
         'scripts/threads.py', 'scripts/agy-usage.py', 'assets/beatrice-legeling/original/LICENSE',
         'assets/library/pets.json', 'assets/library/SOURCES.md',
         *FLEA_FILES,
     )]
-    for pattern in ('src/orbit/*.py', 'src/orbit/*.css', 'assets/icons/**/*.svg', 'assets/icons/**/*.png'):
+    for pattern in ('src/orbit/*.py', 'src/orbit/*.css', 'src/orbit/*.ps1', 'assets/icons/**/*.svg', 'assets/icons/**/*.png'):
         files.extend(path.relative_to(ROOT) for path in ROOT.glob(pattern))
-    for pet in json.loads((ROOT / 'assets/library/pets.json').read_text()):
+    for pet in json.loads((ROOT / 'assets/library/pets.json').read_text(encoding='utf-8')):
         for clip in pet['spriteSheets'].values():
             path = Path(clip['sheet'])
             if path.parts[0] != 'assets' or '..' in path.parts:
@@ -73,7 +74,7 @@ def owns_command():
 
 
 def owns_desktop():
-    return DESKTOP.is_file() and ENTRY_TAG in DESKTOP.read_text().splitlines()
+    return DESKTOP.is_file() and ENTRY_TAG in DESKTOP.read_text(encoding='utf-8').splitlines()
 
 
 def write(path, text, mode):
@@ -81,7 +82,7 @@ def write(path, text, mode):
         path.unlink(missing_ok=True)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode='w') as tmp:
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode='w', encoding='utf-8', newline='') as tmp:
         temp = Path(tmp.name)
         try:
             tmp.write(text)
@@ -124,7 +125,7 @@ def deploy(record, edits, configs):
                 changes[MANIFEST] = None if uninstall else json.dumps(record, indent=2) + '\n'
                 changes[LEGACY] = None
                 for path, text in changes.items():
-                    previous = path.read_text() if path.exists() else None
+                    previous = path.read_text(encoding='utf-8') if path.exists() else None
                     if previous == text:
                         continue
                     mode = path.stat().st_mode & 0o777 if previous is not None else (0o644 if path == DESKTOP else 0o600)

@@ -21,15 +21,28 @@ def capture(payload, directory):
     try:
         with os.fdopen(fd, 'w') as stream:
             json.dump({'time': int(time.time()*1000), 'quota': cleaned}, stream)
-        os.replace(temporary, directory / 'agy-usage.json')
+        # Windows refuses to replace a file that is open, and Orbit reads this one every second.
+        for _ in range(40):
+            try:
+                os.replace(temporary, directory / 'agy-usage.json')
+                break
+            except PermissionError:
+                time.sleep(.025)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
 
+def state_home():
+    try:
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'src'))
+        from orbit.host import state_home
+        return state_home()
+    except Exception:
+        return pathlib.Path(os.environ.get('XDG_STATE_HOME') or pathlib.Path.home()/'.local/state')
+
 if __name__ == '__main__':
     try:
-        payload = json.loads(sys.stdin.read(1024*1024))
-        root = pathlib.Path(os.environ.get('XDG_STATE_HOME', pathlib.Path.home()/'.local/state')) / 'agent-pet'
-        capture(payload, root)
+        payload = json.loads(sys.stdin.buffer.read(1024*1024))
+        capture(payload, state_home() / 'agent-pet')
     except Exception:
         pass
