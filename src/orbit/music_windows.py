@@ -182,7 +182,8 @@ def restart_delay(failures):
 
 def powershell():
     # Prefer the system copy, so a powershell.exe earlier on PATH or in the working folder is never run.
-    path = Path(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    # An empty SystemRoot would make this path relative to the working folder.
+    path = Path(os.environ.get('SystemRoot') or r'C:\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     return str(path) if path.is_file() else shutil.which('powershell')
 
 

@@ -1,4 +1,5 @@
 """Start Orbit on Windows, or toggle a running copy. pythonw.exe runs this without a console."""
+import contextlib
 import faulthandler
 import os
 import runpy
@@ -9,7 +10,8 @@ HERE = Path(__file__).resolve().parent
 USAGE = """Usage: orbit.pyw [--check | --uninstall | --help]
 Launch Orbit or toggle its visibility. Use --check to verify dependencies."""
 # PyGObject initializes GTK when Orbit first imports it, so GTK settings must be in the environment before that.
-DEFAULTS = {}
+# GTK's GL renderer draws the transparent overlay opaque black on Windows; Cairo keeps it transparent.
+DEFAULTS = {'GSK_RENDERER': 'cairo'} if sys.platform == 'win32' else {}
 
 
 def _log():
@@ -18,8 +20,11 @@ def _log():
     path = STATE_DIR / 'orbit.log'
     try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
-        mode = 'w' if path.is_file() and path.stat().st_size > 1 << 20 else 'a'
-        stream = open(path, mode, encoding='utf-8', errors='replace', buffering=1)
+        if path.is_file() and path.stat().st_size > 1 << 20:
+            # Windows refuses while the running copy holds the log, so a launch that only toggles it keeps the log whole.
+            with contextlib.suppress(OSError):
+                path.unlink()
+        stream = open(path, 'a', encoding='utf-8', errors='replace', buffering=1)
     except OSError:
         return
     sys.stdout = sys.stderr = stream

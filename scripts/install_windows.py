@@ -9,7 +9,9 @@ import shutil
 import struct
 import subprocess
 import sys
+import sysconfig
 import tempfile
+import uuid
 from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
@@ -19,16 +21,36 @@ from integration import APP, LEGACY, MANIFEST, ROOT, hook_edits, hook_paths, ins
 
 if str(ROOT / 'src') not in sys.path:
     sys.path.insert(0, str(ROOT / 'src'))
-from orbit import host  # noqa: E402
+from orbit import host, terminal_windows  # noqa: E402
 
 MUTEX = 'Local\\foundation.orbit.AgentPet'
 PACKAGES = ' '.join('mingw-w64-ucrt-x86_64-' + name for name in (
     'gtk4', 'python-gobject', 'python-cairo', 'python-markdown-it-py', 'librsvg', 'webp-pixbuf-loader'))
-PROGRAMS = Path(os.environ.get('APPDATA') or Path.home() / 'AppData/Roaming') / 'Microsoft/Windows/Start Menu/Programs'
-START_MENU, STARTUP = PROGRAMS / 'Orbit.lnk', PROGRAMS / 'Startup/Orbit.lnk'
+FOLDERID_PROGRAMS, FOLDERID_STARTUP = 'a77f5d77-2e2b-44c3-a6a2-aba601054a51', 'b97d20bb-f46a-4c97-ba10-5e3608430854'
+
+
+def known_folder(folder_id, fallback):
+    """Ask the shell, because policy or the registry can move the Start menu folders."""
+    if not host.WINDOWS:
+        return fallback
+    shell32, ole32 = ctypes.WinDLL('shell32'), ctypes.WinDLL('ole32')
+    shell32.SHGetKnownFolderPath.argtypes = (ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
+    shell32.SHGetKnownFolderPath.restype = ctypes.c_long
+    ole32.CoTaskMemFree.argtypes, ole32.CoTaskMemFree.restype = (ctypes.c_void_p,), None
+    path = ctypes.c_void_p()
+    failed = shell32.SHGetKnownFolderPath(uuid.UUID(folder_id).bytes_le, 0, None, ctypes.byref(path))
+    try:
+        return fallback if failed or not path.value else Path(ctypes.wstring_at(path.value))
+    finally:
+        ole32.CoTaskMemFree(path)
+
+
+_programs = Path(os.environ.get('APPDATA') or Path.home() / 'AppData/Roaming') / 'Microsoft/Windows/Start Menu/Programs'
+START_MENU = known_folder(FOLDERID_PROGRAMS, _programs) / 'Orbit.lnk'
+STARTUP = known_folder(FOLDERID_STARTUP, _programs / 'Startup') / 'Orbit.lnk'
+EXPLORER = str(Path(os.environ.get('SystemRoot') or 'C:/Windows') / 'explorer.exe')
 _windowed = Path(sys.executable).with_name('pythonw.exe')
 PYTHONW = str(_windowed if _windowed.is_file() else Path(sys.executable))
-DETACHED = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
 QUIT = 'Orbit is running. Quit it from the tray icon, then run this again.'
 PROBE = """
 import sys
@@ -46,20 +68,30 @@ for pet in settings.bundled_pets():
             sys.exit(f'Missing sprite sheet {path}')
 """
 # Paths arrive through the environment, so PowerShell never parses them as code.
+# WScript.Shell saves through the ANSI code page and fails on names outside it. The shell's link object keeps Unicode.
 SHORTCUT = """$ErrorActionPreference = 'Stop'
-$link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ORBIT_LINK)
-$link.TargetPath = $env:ORBIT_TARGET
+$ProgressPreference = 'SilentlyContinue'
+$folder = (New-Object -ComObject Shell.Application).NameSpace([IO.Path]::GetDirectoryName($env:ORBIT_LINK))
+$link = $folder.ParseName([IO.Path]::GetFileName($env:ORBIT_LINK)).GetLink
+$link.Path = $env:ORBIT_TARGET
 $link.Arguments = $env:ORBIT_ARGUMENTS
 $link.WorkingDirectory = $env:ORBIT_DIRECTORY
-$link.IconLocation = $env:ORBIT_ICON
+$link.SetIconLocation($env:ORBIT_ICON, 0)
 $link.Description = 'Desktop companion for coding agents'
 $link.Save()
 """
+# The link object only edits existing files: an empty shell link with SW_SHOWNORMAL and a terminal block.
+EMPTY_LINK = struct.pack('<I16s40xI16x', 0x4C, uuid.UUID('00021401-0000-0000-c000-000000000046').bytes_le, 1)
+
+
+def native(path):
+    # An MSYS2 shell sets MSYSTEM, which makes Python join paths with '/'. The shell and explorer.exe want '\'.
+    return str(path).replace('/', '\\') if host.WINDOWS else str(path)
 
 
 def launch_arguments():
     # UTF-8 mode keeps every file Orbit reads or writes independent of the Windows code page.
-    return ['-X', 'utf8', str(APP / 'orbit.pyw')]
+    return ['-X', 'utf8', native(APP / 'orbit.pyw')]
 
 
 def powershell():
@@ -69,6 +101,11 @@ def powershell():
 
 
 def check_runtime():
+    # pacman installs GTK for MSYS2's own Python, so python.org and Store builds can never load it.
+    if host.WINDOWS and not sysconfig.get_platform().startswith('mingw'):
+        raise RuntimeError('Orbit needs MSYS2 UCRT64 Python. In an MSYS2 UCRT64 shell, run:\n'
+                           f'pacman -S --needed mingw-w64-ucrt-x86_64-python {PACKAGES}\n'
+                           'Then run C:\\msys64\\ucrt64\\bin\\python.exe install.py')
     if sys.version_info < (3, 11):
         raise RuntimeError('Orbit needs Python 3.11 or newer. Run the installer with C:\\msys64\\ucrt64\\bin\\python.exe.')
     for asset in FLEA_FILES:
@@ -80,7 +117,7 @@ def check_runtime():
     if probe.returncode:
         raise RuntimeError('Check Python, PyGObject, Pycairo, GTK 4 and markdown-it-py. In an MSYS2 UCRT64 shell, run:\n'
                            f'pacman -S --needed {PACKAGES}\n' + probe.stderr.strip())
-    if not shutil.which('wt'):
+    if not terminal_windows.windows_terminal():
         print('Optional dependency missing. Install Windows Terminal to use the Terminal button.')
     if not powershell():
         print('Optional dependency missing. The Music panel needs Windows PowerShell.')
@@ -130,24 +167,35 @@ def make_shortcut(link):
     if not shell:
         raise RuntimeError('Windows PowerShell is needed to create Orbit shortcuts.')
     link.parent.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, 'ORBIT_LINK': str(link), 'ORBIT_TARGET': PYTHONW,
-           'ORBIT_ARGUMENTS': subprocess.list2cmdline(launch_arguments()), 'ORBIT_DIRECTORY': str(Path.home()),
-           'ORBIT_ICON': f"{APP / 'orbit.ico'},0"}
+    # Edit a draft, so a failure leaves any previous shortcut as it was.
+    draft = link.with_name(f'{link.stem}.{uuid.uuid4().hex[:8]}.lnk')
+    draft.write_bytes(EMPTY_LINK)
+    env = {**os.environ, 'ORBIT_LINK': native(draft), 'ORBIT_TARGET': native(PYTHONW),
+           'ORBIT_ARGUMENTS': subprocess.list2cmdline(launch_arguments()), 'ORBIT_DIRECTORY': native(Path.home()),
+           'ORBIT_ICON': native(APP / 'orbit.ico')}
     encoded = base64.b64encode(SHORTCUT.encode('utf-16-le')).decode('ascii')
-    result = subprocess.run([shell, '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                             '-EncodedCommand', encoded], env=env, capture_output=True, encoding='utf-8',
-                            errors='replace', timeout=60, **host.NO_WINDOW)
-    if result.returncode or not link.is_file():
-        raise RuntimeError(f'Could not create {link}. ' + (result.stderr or result.stdout).strip())
+    try:
+        # Execution policy covers script files only, so the encoded command needs no override.
+        result = subprocess.run([shell, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+                                env=env, capture_output=True, encoding='utf-8', errors='replace', timeout=60,
+                                **host.NO_WINDOW)
+        if result.returncode or draft.read_bytes() == EMPTY_LINK:
+            raise RuntimeError(f'Could not create {link}. ' + (result.stderr or result.stdout).strip())
+        draft.replace(link)
+    finally:
+        draft.unlink(missing_ok=True)
 
 
 def owns_shortcut(link, previous):
-    if str(link) in previous.get('shortcuts', []):
+    # Compare paths, not strings: an MSYS2 shell sets MSYSTEM, which makes Python write '/' instead of '\'.
+    if link in {Path(path) for path in previous.get('shortcuts', [])}:
         return True
+    script = str(APP / 'orbit.pyw')
     try:
-        return str(APP / 'orbit.pyw').encode('utf-16-le') in link.read_bytes()
+        data = link.read_bytes()
     except OSError:
         return False
+    return any(form.encode('utf-16-le') in data for form in (script.replace('/', '\\'), script.replace('\\', '/')))
 
 
 def restore(path, data):
@@ -183,7 +231,8 @@ def activate(record, edits, previous):
                 new.rename(APP)
                 undo.callback(APP.rename, new)
             wanted = set() if uninstall else {Path(link) for link in record['shortcuts']}
-            for link in (START_MENU, STARTUP):
+            # Recorded shortcuts can sit in a folder the shell has since moved, so visit those too.
+            for link in dict.fromkeys([START_MENU, STARTUP, *map(Path, previous.get('shortcuts', []))]):
                 before = link.read_bytes() if link.is_file() else None
                 if link in wanted:
                     make_shortcut(link)
@@ -235,9 +284,10 @@ def main(argv=None):
     if hooks:
         print('Restart Claude and AGY to load hooks.')
     if not args.no_start:
-        subprocess.Popen([PYTHONW, *launch_arguments()], cwd=Path.home(), stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-                         creationflags=DETACHED if host.WINDOWS else 0)
+        # Open the shortcut as the Start menu would. A child of the MSYS2 shell inherits its MSYSTEM
+        # and trimmed PATH, which hides the agent CLIs and Windows Terminal from Orbit.
+        subprocess.Popen([native(EXPLORER), native(START_MENU)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, close_fds=True)
 
 
 def uninstall_main(argv=None):

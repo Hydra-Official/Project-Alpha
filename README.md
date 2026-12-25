@@ -84,7 +84,11 @@ python install.py
 
 The installer copies Orbit to `%LOCALAPPDATA%\Orbit\app`, adds **Orbit** to the Start menu and the Startup folder, and launches it. Open **Orbit** from the Start menu to launch it or toggle its visibility. The `--check`, `--no-autostart`, `--autostart`, `--no-start` and `--hooks` options work as on Linux. `--config` is Linux only.
 
-To update, quit Orbit from its tray icon, then run `git pull --ff-only` and `python install.py` in the checkout. To uninstall, quit Orbit and run `python uninstall.py`. The installer won't replace or remove a running copy.
+Run the installer with MSYS2's Python. Other Windows Python builds can't load the GTK packages, so the installer stops and shows the `pacman` command to run. It asks Windows where the Start menu and Startup folders are, so redirected folders work.
+
+Windows 11 puts new tray icons in the overflow menu behind the **^** arrow next to the clock. To keep Orbit's icon on the taskbar, drag it out of that menu, or turn it on under **Settings → Personalization → Taskbar → Other system tray icons**, where it's listed as **Python**.
+
+To update, quit Orbit from its tray icon, then run `git pull --ff-only` and `python install.py` in the checkout. To uninstall, quit Orbit and run `python uninstall.py`. The installer won't replace or remove a running copy. Uninstalling keeps everything in `%LOCALAPPDATA%\Orbit\state`.
 
 Some features work differently on Windows:
 

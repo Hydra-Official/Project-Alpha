@@ -1,4 +1,5 @@
 """Unit tests for the platform-independent parts of the Windows music panel."""
+import contextlib
 import json
 import os
 import pathlib
@@ -185,6 +186,14 @@ class CommandTest(unittest.TestCase):
                 system.touch()
                 self.assertEqual(music_windows.powershell(), str(system))
 
+    def test_powershell_ignores_an_empty_system_root(self):
+        planted = pathlib.Path('System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+        with tempfile.TemporaryDirectory() as cwd, contextlib.chdir(cwd), mock.patch.dict(os.environ, SystemRoot=''), \
+                mock.patch.object(music_windows.shutil, 'which', return_value=None):
+            planted.parent.mkdir(parents=True)
+            planted.touch()
+            self.assertNotEqual(music_windows.powershell(), str(planted))
+
 
 class HelperScriptTest(unittest.TestCase):
     def test_script_is_ascii_and_knows_every_command(self):
@@ -197,7 +206,8 @@ class HelperScriptTest(unittest.TestCase):
 
 class BackendTest(unittest.TestCase):
     def test_linux_import_keeps_the_mpris_panel(self):
-        code = ('import sys; import orbit.music as m; '
+        # Simulate Linux on any host: music reads host.WINDOWS when it is imported.
+        code = ('import sys; import orbit.host as h; h.WINDOWS = False; import orbit.music as m; '
                 'print(m.MusicPanel is m.MprisPanel, "orbit.music_windows" in sys.modules)')
         result = subprocess.run([sys.executable, '-c', code], cwd=SRC, capture_output=True, text=True, check=True)
         self.assertEqual(result.stdout.split(), ['True', 'False'])

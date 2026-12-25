@@ -11,7 +11,9 @@ from unittest import mock
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / 'src'
 sys.path.insert(0, str(SRC))
-os.environ.setdefault('XDG_STATE_HOME', tempfile.mkdtemp())
+if 'orbit.paths' not in sys.modules:
+    # Not setdefault: an empty XDG_STATE_HOME would leave state in %LOCALAPPDATA%\Orbit.
+    os.environ['XDG_STATE_HOME'] = tempfile.mkdtemp()
 
 from orbit import overlay_windows as ow, window  # noqa: E402
 from orbit.overlay_windows import (  # noqa: E402
@@ -248,6 +250,21 @@ class OverlayTest(unittest.TestCase):
         user32.SetWindowPos.assert_called_once_with(HWND, HWND_TOPMOST, -1920, 0, 1920, 1000, SWP_NOACTIVATE)
         self.resized.assert_called_once_with()
 
+    def test_a_work_area_change_while_hidden_lays_out_on_show(self):
+        user32 = self.fake.user32
+        with mock.patch.object(ow, 'GLib') as glib:
+            self.ov._mapped(self.gtk)
+            self.ov._unmapped(self.gtk)
+            self.fake.screens[1] = ((0, 0, 3840, 2160), (0, 96, 3840, 2160))  # the taskbar moved to the top
+            user32.reset_mock()
+            self.ov._mapped(self.gtk)
+        user32.SetWindowPos.assert_called_once_with(HWND, HWND_TOPMOST, 0, 96, 3840, 2064, SWP_NOACTIVATE)
+        self.gtk.set_default_size.assert_called_with(1920, 1032)
+        layouts = [c.args[1] for c in glib.timeout_add.call_args_list if c.args[0] == 100]
+        self.assertEqual(len(layouts), 1)  # not on the first show
+        layouts[0]()
+        self.resized.assert_called_once_with()
+
     def test_window_lookup_prefers_the_typelib_then_this_process_titles(self):
         user32, titles = self.fake.user32, {10: 'Orbit Agent Pet', 20: 'Orbit Agent Pet', HWND: 'Orbit Agent Pet'}
         user32.GetClassNameW.side_effect = lambda hwnd, buffer, size: setattr(buffer, 'value', 'gdkSurfaceToplevel')
@@ -278,9 +295,10 @@ class PetWindowTest(unittest.TestCase):
         fake = bind(types.SimpleNamespace(get_display=lambda: mock.Mock(**{'get_monitors.return_value': Monitors(here, right)}),
                                           _monitor=lambda: here, add_flea=mock.Mock(), _move_to_monitor=mock.Mock()),
                     '_bounds')
-        window.PetWindow.summon(fake, 100, 200)
-        fake.add_flea.assert_called_once_with(100, 200)
-        window.PetWindow.summon(fake, 2000, 50)
+        with mock.patch.object(window, 'WINDOWS', False):
+            window.PetWindow.summon(fake, 100, 200)
+            fake.add_flea.assert_called_once_with(100, 200)
+            window.PetWindow.summon(fake, 2000, 50)
         fake._move_to_monitor.assert_called_once_with(right, 80, 50)
 
     def mover(self, panel='terminal'):
@@ -291,7 +309,9 @@ class PetWindowTest(unittest.TestCase):
 
     def test_linux_monitor_moves_set_the_layer_monitor(self):
         right, fake = monitor(1920, 0, 2560, 1440), self.mover()
-        with mock.patch.object(window, 'LayerShell') as shell, mock.patch.object(window, 'GLib'):
+        # LayerShell is imported only on Linux.
+        with mock.patch.object(window, 'WINDOWS', False), mock.patch.object(window, 'LayerShell', create=True) as shell, \
+                mock.patch.object(window, 'GLib'):
             self.assertTrue(window.PetWindow._move_to_monitor(fake, right, 2500, 50))
         shell.set_monitor.assert_called_once_with(fake, right)
         fake.open_panel.assert_called_once_with(None)
@@ -300,7 +320,7 @@ class PetWindowTest(unittest.TestCase):
 
     def test_windows_monitor_moves_cover_the_work_area(self):
         fake = self.mover(panel=None)
-        with mock.patch.object(window, 'WINDOWS', True), mock.patch.object(window, 'LayerShell') as shell, \
+        with mock.patch.object(window, 'WINDOWS', True), mock.patch.object(window, 'LayerShell', create=True) as shell, \
                 mock.patch.object(window, 'GLib'):
             self.assertTrue(window.PetWindow._move_to_monitor(fake, LEFT, 1900, 1030))
         fake.overlay.place.assert_called_once_with(LEFT)
@@ -361,7 +381,7 @@ class PetWindowTest(unittest.TestCase):
             with mock.patch.object(window, 'WINDOWS', True), mock.patch.object(window, 'STATE_DIR', state), \
                     mock.patch.object(window, 'POSITION_FILE', state / 'position.json'), \
                     mock.patch.object(window, 'monitor_key', monitor_key, create=True), \
-                    mock.patch.object(window, 'LayerShell') as shell:
+                    mock.patch.object(window, 'LayerShell', create=True) as shell:
                 fake._pinned_monitor = LEFT
                 window.PetWindow.save_position(fake)
                 saved = json.loads((state / 'position-gtk.json').read_text())
@@ -380,6 +400,7 @@ class ImportTest(unittest.TestCase):
                                     env={**os.environ, 'XDG_STATE_HOME': tmp})
         return result.stdout.split()
 
+    @unittest.skipIf(sys.platform == 'win32', 'Gtk4LayerShell is Linux only')
     def test_linux_import_skips_the_windows_overlay(self):
         self.assertEqual(self.run_code(
             'import sys, gi; import orbit.window as w; '

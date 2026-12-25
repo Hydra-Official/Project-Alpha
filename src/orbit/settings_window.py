@@ -1,4 +1,5 @@
 """Settings window: general preferences and pet customization (port of settings.html)."""
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -69,14 +70,33 @@ def _stage(view, caption):
     return stage
 
 
+def _stylesheet(factor):
+    """settings.css with its px values scaled like style.css. A string has no folder, so url() paths become absolute."""
+    text = Path(__file__).with_name('settings.css').read_text(encoding='utf-8')
+    text = re.sub(r'(-?\d+(?:\.\d+)?)px', lambda m: '%gpx' % round(float(m[1]) * factor, 2), text)
+    return text.replace('url("../../', f'url("{prefs.ROOT.as_uri()}/')
+
+
+def _ui_scale():
+    # GTK scales Windows by whole numbers (1 at 125 %), so match the factor app.py gave the pet. Linux stays unscaled.
+    if not WINDOWS:
+        return 1
+    from .window import UI
+    return UI
+
+
 class SettingsWindow(Gtk.Window):
     _css = None
 
     def __init__(self, pet):
-        super().__init__(title='Orbit Settings', default_width=854, default_height=732)
+        scale = _ui_scale()
+        super().__init__(title='Orbit Settings', default_width=round(854 * scale), default_height=round(732 * scale))
         if SettingsWindow._css is None:
             css = Gtk.CssProvider()
-            css.load_from_path(str(Path(__file__).with_name('settings.css')))
+            if WINDOWS:
+                css.load_from_string(_stylesheet(scale))
+            else:
+                css.load_from_path(str(Path(__file__).with_name('settings.css')))
             Gtk.StyleContext.add_provider_for_display(self.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
             SettingsWindow._css = css
         self.add_css_class('orbit-settings')

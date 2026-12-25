@@ -283,8 +283,13 @@ class Overlay:
         if not self._attach():
             return
         self._apply()
+        placed = self.placed
         # GTK moves a newly shown window to its default position, on the primary monitor.
         self._move()
+        if placed and placed != self.placed:
+            # The work area changed while hidden. _refresh compares with the new place, so lay out now.
+            self.window.set_default_size(*self.size)
+            GLib.timeout_add(100, lambda: self.resized() or False)
         # GTK's show activates the window; Linux keeps the overlay from taking keyboard focus.
         self._guard_focus()
         self._reveal()
@@ -401,7 +406,7 @@ class Overlay:
             self._move()
 
     def _move(self):
-        self.placed, _size, _scale = self.area()
+        self.placed, self.size, _scale = self.area()
         left, top, width, height = self.placed
         _win().user32.SetWindowPos(self.hwnd, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE)
 

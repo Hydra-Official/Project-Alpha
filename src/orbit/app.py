@@ -31,11 +31,13 @@ def control_path():
     return Path(base) / 'orbit-agent-pet-control.sock'
 
 
-def ui_factor(scales, override=None):
-    """Hyprland undoes the monitor scale to keep the same physical size. Windows follows display scaling."""
+def ui_factor(scales, override=None, dpi=96):
+    """Hyprland undoes the monitor scale to keep the same physical size. Windows follows display scaling,
+    but GTK scales by whole numbers there (1 at 125 % and 150 %), so Orbit adds the remainder."""
     if override:
         return float(override)
-    return 1.0 if host.WINDOWS else 1 / max(scales, default=1)
+    scale = max(scales, default=1)
+    return dpi / 96 / scale if host.WINDOWS else 1 / scale
 
 
 class OrbitApp(Gtk.Application):
@@ -56,7 +58,7 @@ class OrbitApp(Gtk.Application):
         # Scale the stylesheet with the UI factor (see window.set_ui_scale).
         monitors = Gdk.Display.get_default().get_monitors()
         factor = ui_factor([monitors.get_item(i).get_scale() for i in range(monitors.get_n_items())],
-                           os.environ.get('ORBIT_UI_SCALE'))
+                           os.environ.get('ORBIT_UI_SCALE'), shell_windows.system_dpi() if host.WINDOWS else 96)
         set_ui_scale(factor)
         text = (ROOT / 'src/orbit/style.css').read_text(encoding='utf-8')
         text = re.sub(r'(-?\d+(?:\.\d+)?)px', lambda m: '%gpx' % round(float(m[1]) * factor, 2), text)
@@ -80,7 +82,7 @@ class OrbitApp(Gtk.Application):
         if host.WINDOWS:
             self._shown_at = time.monotonic()
             try:
-                self.tray = shell_windows.Tray(title, items, activate, self._summon_screen)
+                self.tray = shell_windows.Tray(title, items, activate, self._summon_screen, on_end_session=self.quit)
             except OSError as error:
                 self.tray = None
                 print(f'Orbit: no tray icon or summon shortcut ({error})', file=sys.stderr)
@@ -98,7 +100,8 @@ class OrbitApp(Gtk.Application):
             self.window.feed.save()
             getattr(self.window.music, 'close', lambda: None)()
         if host.WINDOWS:
-            for part in (getattr(self, 'tray', None), getattr(self, '_channel', None)):
+            # The tray goes last: closing it lets a held WM_ENDSESSION return, and Windows may then end Orbit.
+            for part in (getattr(self, '_channel', None), getattr(self, 'tray', None)):
                 if part:
                     part.close()
         else:

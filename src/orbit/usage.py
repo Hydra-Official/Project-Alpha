@@ -1,8 +1,11 @@
 """Read and normalize Codex, AGY and Claude usage."""
+import contextlib
 import json
 import math
 import os
+import queue
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
@@ -120,14 +123,17 @@ def normalize_claude(payload, stamp=None):
     return {'time': stamp, 'windows': windows} if windows else None
 
 
-def agy_usage():
+def agy_usage(timeout=30):
     command = host.command('agy')
     if not command:
         raise RuntimeError('AGY quota refresh failed')
     try:
-        out = subprocess.run([*command, '-p', '/usage', '--output-format', 'json'], capture_output=True, encoding='utf-8',
-                             errors='replace', timeout=30, **host.NO_WINDOW).stdout
-        result = json.loads(out)
+        # A file, not a pipe: on Windows run() ignores its timeout until every helper holding the pipe exits.
+        with tempfile.TemporaryFile() as out:
+            subprocess.run([*command, '-p', '/usage', '--output-format', 'json'], stdout=out, stderr=subprocess.DEVNULL,
+                           timeout=timeout, **host.NO_WINDOW)
+            out.seek(0)
+            result = json.loads(out.read().decode('utf-8', 'replace'))
         groups = result['command']['data']['groups']
         if result.get('status') != 'SUCCESS':
             raise ValueError
@@ -140,7 +146,16 @@ def agy_usage():
     return usage
 
 
-def codex_usage():
+def _stop(child):
+    # Closing stdin lets the app-server exit on its own; kill() covers one that doesn't.
+    try:
+        child.stdin.close()
+    except (OSError, ValueError):
+        pass
+    child.kill()
+
+
+def codex_usage(timeout=20):
     command = host.command('codex')
     if not command:
         raise RuntimeError('Codex could not start')
@@ -149,23 +164,24 @@ def codex_usage():
                                  stderr=subprocess.DEVNULL, encoding='utf-8', errors='replace', **host.NO_WINDOW)
     except OSError:
         raise RuntimeError('Codex could not start')
-    def stop():
-        # npm installs run a native app-server under node, which keeps stdout open after node is killed.
-        # Closing stdin ends that server, so the read loop below always finishes.
-        try:
-            child.stdin.close()
-        except (OSError, ValueError):
-            pass
-        child.kill()
-    timer = threading.Timer(20, stop)
-    timer.start()
+    # Read on another thread so the deadline never waits for end of file. On Windows the app-server's git
+    # helpers inherit its stdout and hold the pipe open after the server and node have exited.
+    lines = queue.Queue()
+
+    def read():
+        with contextlib.suppress(OSError, ValueError):
+            for line in child.stdout:
+                lines.put(line)
+        lines.put('')
+    threading.Thread(target=read, daemon=True).start()
+    deadline = time.monotonic() + timeout
 
     def send(value):
         child.stdin.write(json.dumps(value) + '\n')
         child.stdin.flush()
     try:
         send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'orbit_usage', 'version': '1.0.0'}}})
-        for line in child.stdout:
+        while time.monotonic() < deadline and (line := lines.get(timeout=max(0, deadline - time.monotonic()))):
             try:
                 message = json.loads(line)
             except ValueError:
@@ -187,11 +203,10 @@ def codex_usage():
                     raise RuntimeError('Codex did not return quota data')
                 return usage
         raise RuntimeError('Codex quota refresh failed')
-    except (OSError, ValueError):
+    except (OSError, ValueError, queue.Empty):
         raise RuntimeError('Codex quota refresh failed')
     finally:
-        timer.cancel()
-        child.kill()
+        _stop(child)
 
 
 class ClaudeUsage:

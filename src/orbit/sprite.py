@@ -110,7 +110,7 @@ class SpriteView(Gtk.DrawingArea):
         self.player = ClipPlayer()
         self.started = time.monotonic()
         self.loaded = None
-        self._tick = None
+        self._tick = self.drawn = None
         self.set_draw_func(self._draw)
         self.resize(1.0)
 
@@ -147,14 +147,20 @@ class SpriteView(Gtk.DrawingArea):
         self.queue_draw()
 
     def _advance(self, *_):
+        elapsed = time.monotonic() - self.started
         # Start counting after the sheet has loaded. Only the chosen clip
         # determines the duration, even if the sheet contains other variants.
         if self.once and self.on_finished and self.loaded:
             ticks = len(self.player.sequence) if self.config.get('clips') else len(self.loaded[0])
-            if (time.monotonic() - self.started) * self.config['fps'] >= ticks:
+            if elapsed * self.config['fps'] >= ticks:
                 finish, self.on_finished = self.on_finished, None
                 finish()
-        self.queue_draw()
+        # A sheet changes only at its own fps; the robot and the dance move every frame. On Windows
+        # each redraw repaints the whole work-area overlay, which at 60 Hz costs a fifth of a core.
+        frame = None if self.dancing or not self.loaded else int(elapsed * self.config['fps'])
+        if frame is None or frame != self.drawn:
+            self.drawn = frame
+            self.queue_draw()
         return True
 
     def visible_bounds(self):

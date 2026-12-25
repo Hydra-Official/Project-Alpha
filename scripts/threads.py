@@ -52,7 +52,7 @@ def log_records(file):
     except OSError:return
 
 def claude_threads(home):
-    root=pathlib.Path(os.environ.get('CLAUDE_CONFIG_DIR',str(home/'.claude'))).expanduser()/'projects'
+    root=pathlib.Path(os.environ.get('CLAUDE_CONFIG_DIR') or str(home/'.claude')).expanduser()/'projects'
     sessions={}
     def add(identifier,entry,mtime=0):
         if not isinstance(identifier,str) or not identifier or entry.get('isSidechain'):return
@@ -94,7 +94,7 @@ def claude_threads(home):
 def threads(provider,home=None):
     home=pathlib.Path(home or pathlib.Path.home());result=[]
     if provider in ('codex-cli','codex-desktop'):
-        root=pathlib.Path(os.environ.get('CODEX_HOME',str(home/'.codex'))).expanduser()
+        root=pathlib.Path(os.environ.get('CODEX_HOME') or str(home/'.codex')).expanduser()
         versions=lambda file:int(re.search(r'state_(\d+)\.sqlite$',file.name)[1]) if re.search(r'state_(\d+)\.sqlite$',file.name) else -1
         for database in sorted(root.glob('state_*.sqlite'),key=versions,reverse=True):
             try:

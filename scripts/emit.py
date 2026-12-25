@@ -11,7 +11,7 @@ def state_home():
         sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'src'))
         from orbit.host import state_home
         return state_home()
-    except Exception:return pathlib.Path(os.environ.get('XDG_STATE_HOME',str(pathlib.Path.home()/'.local/state')))
+    except Exception:return pathlib.Path(os.environ.get('XDG_STATE_HOME') or str(pathlib.Path.home()/'.local/state'))
 try:
     # Agents send UTF-8; Windows would otherwise decode stdin with the legacy code page.
     payload=json.loads(sys.stdin.buffer.read()) if not sys.stdin.isatty() else {}
@@ -29,6 +29,11 @@ try:
     event['title']=args.title or (' '.join(str(prompt).split())[:160] if prompt else previous.get('title')) or pathlib.Path(workspace).name
     tool=payload.get('tool_name') or (payload.get('toolCall') or {}).get('name')
     event['activity']=('Using '+str(tool))[:120] if tool else ('Working on task' if args.status=='working' else 'Task '+args.status)
-    tmp=root/(name+'.'+str(os.getpid())+'.tmp');tmp.write_text(json.dumps(event));tmp.chmod(0o600);tmp.replace(root/name)
+    tmp=root/(name+'.'+str(os.getpid())+'.tmp');tmp.write_text(json.dumps(event));tmp.chmod(0o600)
+    # Windows refuses to replace a file that is open, and Orbit reads each event as soon as it lands.
+    for _ in range(40):
+        try:tmp.replace(root/name);break
+        except PermissionError:time.sleep(.025)
+    else:tmp.unlink()
 except Exception:pass
 print('{}')

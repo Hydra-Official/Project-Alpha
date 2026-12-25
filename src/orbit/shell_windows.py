@@ -22,7 +22,7 @@ CONTROL_FILE = STATE_DIR / 'control.json'
 LINE_LIMIT = 1024
 ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS = 5, 183
 
-WM_NULL, WM_DESTROY, WM_CLOSE, WM_CONTEXTMENU, WM_TIMER, WM_HOTKEY = 0x0, 0x2, 0x10, 0x7B, 0x113, 0x312
+WM_NULL, WM_DESTROY, WM_CLOSE, WM_ENDSESSION, WM_CONTEXTMENU, WM_TIMER, WM_HOTKEY = 0x0, 0x2, 0x10, 0x16, 0x7B, 0x113, 0x312
 WM_TRAY, WM_SETTITLE = 0x8001, 0x8002  # WM_APP + n
 NIN_SELECT, NIN_KEYSELECT = 0x400, 0x401
 NIM_ADD, NIM_MODIFY, NIM_DELETE, NIM_SETVERSION = 0, 1, 2, 4
@@ -31,6 +31,7 @@ NOTIFYICON_VERSION_4 = 4
 MF_STRING, MF_SEPARATOR = 0x0, 0x800
 TPM_RIGHTBUTTON, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD = 0x2, 0x20, 0x80, 0x100
 IDI_APPLICATION = 32512
+MSGFLT_ALLOW = 1
 ICON_ID, HOTKEY_ID, RETRY_TIMER = 1, 1, 1
 MOD_ALT, MOD_CONTROL, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x8, 0x4000
 VK_Y = 0x59
@@ -38,6 +39,8 @@ VK_Y = 0x59
 HOTKEYS = (('Win+Y', MOD_WIN | MOD_NOREPEAT, VK_Y), ('Ctrl+Alt+Y', MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_Y))
 # A double click or Enter on a focused icon can report one selection twice; treat it as one toggle.
 DOUBLE_FIRE = .5
+# Windows ends a process that takes longer than about five seconds to answer WM_ENDSESSION.
+END_SESSION_WAIT = 4
 
 
 def notify_icon_data(wchar=ctypes.c_wchar):
@@ -88,6 +91,7 @@ def _win32():
             ('user32', 'PostMessageW', W.BOOL, W.HWND, W.UINT, W.WPARAM, W.LPARAM),
             ('user32', 'PostQuitMessage', None, ctypes.c_int),
             ('user32', 'RegisterWindowMessageW', W.UINT, W.LPCWSTR),
+            ('user32', 'ChangeWindowMessageFilterEx', W.BOOL, W.HWND, W.UINT, W.DWORD, ctypes.c_void_p),
             ('user32', 'SetTimer', ctypes.c_size_t, W.HWND, ctypes.c_size_t, W.UINT, ctypes.c_void_p),
             ('user32', 'KillTimer', W.BOOL, W.HWND, ctypes.c_size_t),
             ('user32', 'CreatePopupMenu', W.HMENU),
@@ -108,6 +112,15 @@ def _win32():
         function.restype, function.argtypes = restype, argtypes
         setattr(api, name, function)
     return api
+
+
+def system_dpi():
+    """The display scaling as DPI, read after GTK starts: until GTK makes the process DPI aware, Windows reports 96.
+    96 when unknown; GetDpiForSystem needs Windows 10 1607."""
+    try:
+        return ctypes.WinDLL('user32').GetDpiForSystem() or 96
+    except (AttributeError, OSError):
+        return 96
 
 
 def _call(callback, *args):
@@ -332,16 +345,18 @@ def first_hotkey(register):
 
 class Tray:
     """Notification-area icon with tray.Tray's interface. on_hotkey(x, y) receives the cursor on Win+Y.
+    on_end_session() quits Orbit when Windows signs out or shuts down.
 
     One daemon thread owns the hidden window, the icon and the hotkey, which RegisterHotKey ties to the
     window's thread. Callbacks run on the GTK main loop.
     """
 
-    def __init__(self, title, items, on_activate, on_hotkey=None):
+    def __init__(self, title, items, on_activate, on_hotkey=None, on_end_session=None):
         self.title, self.items, self.on_activate, self.on_hotkey = title, items, on_activate, on_hotkey
+        self.on_end_session = on_end_session
         self.hwnd = self.icon = self.hotkey = self._error = None
         self._owns_icon, self._retries, self._activated, self._taskbar_created = False, 0, 0.0, 0
-        self._ready = threading.Event()
+        self._ready, self._closed = threading.Event(), threading.Event()
         self._thread = threading.Thread(target=self._run, name='orbit-shell', daemon=True)
         self._thread.start()
         if not self._ready.wait(5) or not self.hwnd:
@@ -354,6 +369,7 @@ class Tray:
 
     def close(self):
         """Remove the icon and the hotkey, then end the message thread."""
+        self._closed.set()  # Orbit has saved its state, so a waiting WM_ENDSESSION can return
         hwnd, self.hwnd = self.hwnd, None
         if hwnd:
             self._api.PostMessageW(hwnd, WM_CLOSE, 0, 0)
@@ -391,6 +407,8 @@ class Tray:
         hwnd = api.CreateWindowExW(0, name, 'Orbit', 0, 0, 0, 0, 0, None, None, instance, None)
         if not hwnd:
             raise ctypes.WinError(ctypes.get_last_error())
+        # UIPI drops Explorer's broadcast to an elevated Orbit, which would then lose its icon for good.
+        api.ChangeWindowMessageFilterEx(hwnd, self._taskbar_created, MSGFLT_ALLOW, None)
         self.icon, self._owns_icon = self._load_icon(api)
         if self.on_hotkey:
             self.hotkey = first_hotkey(lambda modifiers, key: api.RegisterHotKey(hwnd, HOTKEY_ID, modifiers, key))
@@ -437,6 +455,11 @@ class Tray:
                 # Explorer restarted and dropped every notification icon.
                 self._retries = 0
                 self._show_icon(hwnd)
+                return 0
+            if message == WM_ENDSESSION and wparam and self.on_end_session:
+                # Windows may end the process once its windows answer, and GTK answers before Orbit saves.
+                _call(self.on_end_session)
+                self._closed.wait(END_SESSION_WAIT)
                 return 0
             if message == WM_DESTROY:
                 api.KillTimer(hwnd, RETRY_TIMER)

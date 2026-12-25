@@ -3,12 +3,15 @@ import math
 import os
 import pathlib
 import re
+import runpy
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'src'))
+SRC = pathlib.Path(__file__).resolve().parents[1] / 'src'
+sys.path.insert(0, str(SRC))
 
 from orbit import host, terminal_windows as tw  # noqa: E402
 
@@ -88,10 +91,15 @@ class CommandTest(unittest.TestCase):
                 self.assertEqual(wt_reads(tw.wt_command(WT, 0, 0, 80, 24, home)[-1]), [home])
 
     def test_powershell_path(self):
-        with mock.patch('shutil.which', return_value=None), mock.patch.dict(os.environ, {'SystemRoot': r'D:\Win'}):
-            self.assertEqual(tw.powershell(), r'D:\Win\System32\WindowsPowerShell\v1.0\powershell.exe')
-        with mock.patch('shutil.which', return_value=PS):
-            self.assertEqual(tw.powershell(), PS)
+        # Windows paths ignore case, and MSYS2's Python can write them with '/', so compare them as paths.
+        system = pathlib.PureWindowsPath(r'D:\Win\System32\WindowsPowerShell\v1.0\powershell.exe')
+        with mock.patch.dict(os.environ, {'SystemRoot': r'D:\Win'}):
+            with mock.patch('shutil.which', return_value=None):
+                self.assertEqual(pathlib.PureWindowsPath(tw.powershell()), system)
+            with mock.patch('shutil.which', return_value=PS), mock.patch('os.path.isfile', return_value=False):
+                self.assertEqual(tw.powershell(), PS)
+            with mock.patch('shutil.which', return_value=PS), mock.patch('os.path.isfile', return_value=True):
+                self.assertEqual(pathlib.PureWindowsPath(tw.powershell()), system)
 
     @unittest.skipIf(host.WINDOWS, 'reads the real system DPI')
     def test_scale_is_one_off_windows(self):
@@ -101,7 +109,12 @@ class CommandTest(unittest.TestCase):
 class LaunchTest(unittest.TestCase):
     def setUp(self):
         self.home = pathlib.Path('/home/ada')
-        for patch in (mock.patch.object(pathlib.Path, 'home', return_value=self.home),
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.local = pathlib.Path(tmp.name)
+        # Keep this machine's wt.exe alias and powershell.exe out of reach.
+        for patch in (mock.patch.dict(os.environ, {'LOCALAPPDATA': tmp.name, 'SystemRoot': tmp.name}),
+                      mock.patch.object(pathlib.Path, 'home', return_value=self.home),
                       mock.patch.object(tw, '_scale', return_value=1),
                       mock.patch.object(host, 'NO_WINDOW', {'creationflags': 0x08000000})):
             patch.start()
@@ -140,6 +153,18 @@ class LaunchTest(unittest.TestCase):
         self.console.assert_called_once_with([PS, '-NoLogo'], str(self.home))
         self.popen.assert_not_called()
 
+    def test_finds_the_wt_alias_off_path(self):
+        # An MSYS2 shell leaves WindowsApps off PATH, and an Orbit the installer starts inherits that PATH.
+        self.which(powershell=PS)
+        alias = self.local / 'Microsoft' / 'WindowsApps' / 'wt.exe'
+        alias.parent.mkdir(parents=True)
+        alias.touch()
+        self.assertEqual(tw.launch(bar(y=100), WORK, SIZE), (True, 'Windows Terminal opened.'))
+        self.assertEqual(self.popen.call_args.args[0][0], str(alias))
+        self.console.assert_not_called()
+        self.which(wt=WT)
+        self.assertEqual(tw.windows_terminal(), WT)
+
     def test_reports_os_errors(self):
         self.which(wt=WT)
         self.popen.side_effect = OSError('missing')
@@ -148,6 +173,21 @@ class LaunchTest(unittest.TestCase):
         self.which(powershell=PS)
         self.console.side_effect = OSError('missing')
         self.assertEqual(tw.launch(bar(), WORK, SIZE), (False, 'PowerShell could not open.'))
+
+
+class KittyModulesTest(unittest.TestCase):
+    def test_terminal_imports_without_fcntl(self):
+        # Windows has no fcntl. Only dock() needs it, so the module's helpers stay importable there.
+        code = 'import sys; sys.modules["fcntl"] = None; import orbit.terminal'
+        subprocess.run([sys.executable, '-c', code], cwd=SRC, capture_output=True, check=True)
+
+    def test_font_file_ignores_an_empty_state_home(self):
+        kitty = {'kitty.config': mock.Mock(), 'kitty.fast_data_types': mock.Mock()}
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, XDG_STATE_HOME=''), \
+                mock.patch.object(pathlib.Path, 'home', return_value=pathlib.Path(home)), \
+                mock.patch.dict(sys.modules, kitty):
+            watcher = runpy.run_path(str(SRC / 'orbit' / 'kitty_font.py'))
+            self.assertEqual(watcher['FONT_FILE'], pathlib.Path(home, '.local/state/agent-pet/terminal-font-size'))
 
 
 if __name__ == '__main__':

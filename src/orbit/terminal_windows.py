@@ -63,6 +63,13 @@ def wt_command(wt, x, y, cols, rows, home):
             'new-tab', '-d', home.replace(';', r'\;')]
 
 
+def windows_terminal():
+    """wt.exe is an App Execution Alias. An MSYS2 shell, and an Orbit the installer started from one,
+    leave its folder off PATH, so look in the alias folder too."""
+    alias = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData/Local', 'Microsoft/WindowsApps/wt.exe')
+    return shutil.which('wt') or (str(alias) if alias.is_file() else None)
+
+
 def powershell():
     # Prefer the system copy: on Windows, which() looks in the current folder first.
     system = str(PureWindowsPath(os.environ.get('SystemRoot') or r'C:\Windows', r'System32\WindowsPowerShell\v1.0\powershell.exe'))
@@ -72,7 +79,7 @@ def powershell():
 def launch(bar, work, size):
     """Open Windows Terminal beside the toolbar, or PowerShell without it. Returns (ok, message)."""
     home = str(Path.home())
-    wt = shutil.which('wt')
+    wt = windows_terminal()
     if not wt:
         try:
             host.new_console([powershell(), '-NoLogo'], home)

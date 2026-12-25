@@ -11,9 +11,10 @@ from pathlib import Path
 WINDOWS = sys.platform == 'win32'
 ROOT = Path(__file__).resolve().parents[1]
 HOME = Path.home()
-CONFIG = Path(os.environ.get('XDG_CONFIG_HOME', HOME / '.config'))
-DATA = Path(os.environ.get('XDG_DATA_HOME', HOME / '.local/share'))
-STATE = Path(os.environ.get('XDG_STATE_HOME', HOME / '.local/state')) / 'agent-pet'
+# An empty variable counts as unset; Path('') would put files in the current directory.
+CONFIG = Path(os.environ.get('XDG_CONFIG_HOME') or HOME / '.config')
+DATA = Path(os.environ.get('XDG_DATA_HOME') or HOME / '.local/share')
+STATE = Path(os.environ.get('XDG_STATE_HOME') or HOME / '.local/state') / 'agent-pet'
 APP = DATA / 'orbit/app'
 COMMAND = HOME / '.local/bin/orbit'
 DESKTOP = DATA / 'applications/foundation.orbit.AgentPet.desktop'
@@ -67,7 +68,7 @@ def reload_config():
 
 
 def hook_paths(record):
-    claude = Path(os.environ.get('CLAUDE_CONFIG_DIR', HOME / '.claude')) / 'settings.json'
+    claude = Path(os.environ.get('CLAUDE_CONFIG_DIR') or HOME / '.claude') / 'settings.json'
     return (Path(record.get('claude', claude)).resolve(),
             Path(record.get('agy', HOME / '.gemini/config/hooks.json')).resolve())
 

@@ -1,11 +1,15 @@
 """Windows branches of message dispatch, usage readers and the process scan, simulated on Linux."""
+import hashlib
+import importlib.util
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -156,11 +160,11 @@ class UsageTest(WindowsCase):
             {'name': 'Gemini', 'buckets': [{'name': 'Pro', 'remaining_fraction': .4, 'reset_in_seconds': 3600}]}]}}}
         with mock.patch.object(host, 'command', return_value=['C:\\agy\\agy.exe']), \
              mock.patch.object(usage.subprocess, 'run') as run:
-            run.return_value.stdout = json.dumps(payload)
+            run.side_effect = lambda *_, stdout, **__: stdout.write(json.dumps(payload).encode())
             result = usage.agy_usage()
         self.assertEqual([(w['label'], w['remaining']) for w in result['windows']], [('Gemini · Pro', 40)])
         self.assertEqual(run.call_args.args[0], ['C:\\agy\\agy.exe', '-p', '/usage', '--output-format', 'json'])
-        self.assertHidden(run.call_args)
+        self.assertEqual(run.call_args.kwargs['creationflags'], NO_WINDOW['creationflags'])
 
     def test_codex_app_server_runs_the_resolved_cli(self):
         child = mock.Mock()
@@ -176,22 +180,40 @@ class UsageTest(WindowsCase):
         self.assertEqual(sent, ['initialize', 'initialized', 'account/rateLimits/read'])
         child.kill.assert_called()
 
-    def test_codex_timeout_closes_stdin_so_a_wrapped_server_exits(self):
+    def test_codex_deadline_does_not_wait_for_end_of_file(self):
+        # The app-server's git helpers inherit its stdout, so the pipe can stay open after the server exits.
+        child, release = mock.Mock(), threading.Event()
+        self.addCleanup(release.set)
+
+        def held():
+            release.wait()
+            yield from ()
+        child.stdout = held()
+        with mock.patch.object(host, 'command', return_value=NODE), \
+             mock.patch.object(usage.subprocess, 'Popen', return_value=child):
+            start = time.monotonic()
+            with self.assertRaisesRegex(RuntimeError, '^Codex quota refresh failed$'):
+                usage.codex_usage(timeout=.2)
+        self.assertLess(time.monotonic() - start, 2)
+        child.stdin.close.assert_called_once_with()
+        child.kill.assert_called_once_with()
+
+    def test_codex_write_failure_still_stops_the_server(self):
         child = mock.Mock()
         child.stdout = iter([])
+        child.stdin.write.side_effect = BrokenPipeError
+        child.stdin.close.side_effect = ValueError
         with mock.patch.object(host, 'command', return_value=NODE), \
-             mock.patch.object(usage.subprocess, 'Popen', return_value=child), \
-             mock.patch.object(usage.threading, 'Timer') as timer:
+             mock.patch.object(usage.subprocess, 'Popen', return_value=child):
             with self.assertRaisesRegex(RuntimeError, '^Codex quota refresh failed$'):
                 usage.codex_usage()
-        self.assertEqual(timer.call_args.args[0], 20)
-        child.reset_mock()
-        timer.call_args.args[1]()
-        child.stdin.close.assert_called_once()
-        child.kill.assert_called_once()
-        child.stdin.close.side_effect = ValueError
-        timer.call_args.args[1]()
-        self.assertEqual(child.kill.call_count, 2)
+        child.kill.assert_called_once_with()
+
+    def test_agy_timeout_is_a_failed_refresh(self):
+        with mock.patch.object(host, 'command', return_value=['C:\\agy\\agy.exe']), \
+             mock.patch.object(usage.subprocess, 'run', side_effect=subprocess.TimeoutExpired('agy', 30)):
+            with self.assertRaisesRegex(RuntimeError, '^AGY quota refresh failed$'):
+                usage.agy_usage()
 
     def test_missing_clis_keep_todays_messages(self):
         with mock.patch.object(host, 'command', return_value=None), \
@@ -248,6 +270,94 @@ class ActivityTest(WindowsCase):
             self.activity._processes()
         run.assert_called_once_with(['ps', '-eo', 'comm='], capture_output=True, text=True, timeout=2)
         self.assertEqual(self.store.online, {'claude': True, 'codex-cli': False, 'codex-desktop': False, 'antigravity': True})
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def _script(path, cwd, env, payload, *args):
+    return subprocess.run([sys.executable, str(path), *args], cwd=cwd, input=json.dumps(payload).encode(), env=env,
+                          capture_output=True, timeout=30)
+
+
+class HookScriptTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name)
+        self.env = {**os.environ, 'HOME': tmp.name, 'USERPROFILE': tmp.name, 'LOCALAPPDATA': str(self.tmp / 'AppData/Local'),
+                    'XDG_STATE_HOME': str(self.tmp / 'state')}
+
+    def test_empty_codex_home_means_the_default(self):
+        # ROOT is set at import, so check it in a fresh interpreter.
+        out = subprocess.run([sys.executable, '-c', 'from orbit import activity; print(activity.ROOT)'], cwd=self.tmp,
+                             env={**self.env, 'CODEX_HOME': '', 'PYTHONPATH': str(ROOT / 'src')},
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(pathlib.Path(out.stdout.strip()), self.tmp / '.codex/sessions', out.stderr)
+
+    def test_event_lands_while_orbit_is_reading_the_previous_one(self):
+        events = self.tmp / 'state/agent-pet/events'
+        events.mkdir(parents=True)
+        target = events / (hashlib.sha256(b'claudes1').hexdigest() + '.json')
+        target.write_text('{}')
+        # Windows refuses to replace a file that is open. Linux replaces it at once, so this only checks the result there.
+        with open(target, encoding='utf-8'):
+            child = subprocess.Popen([sys.executable, str(ROOT / 'scripts/emit.py'), 'claude', 'done', '--session', 's1'],
+                                     cwd=self.tmp, env=self.env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+            child.stdin.write(json.dumps({'cwd': str(self.tmp)}).encode())
+            child.stdin.close()
+            deadline = time.monotonic() + 20
+            while not list(events.glob('*.tmp')) and child.poll() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            time.sleep(.1)
+        child.wait(20)
+        self.assertEqual(json.loads(target.read_text(encoding='utf-8'))['status'], 'done')
+        self.assertEqual(list(events.glob('*.tmp')), [])
+
+    def test_agy_quota_lands_after_a_busy_retry(self):
+        spec = importlib.util.spec_from_file_location('orbit_agy_usage', ROOT / 'scripts/agy-usage.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        real, calls = os.replace, []
+
+        def busy(*args):
+            calls.append(args)
+            if len(calls) < 3:
+                raise PermissionError(13, 'in use')
+            return real(*args)
+        with mock.patch.object(module.os, 'replace', busy):
+            module.capture({'quota': {'Pro': {'remaining_fraction': .5}}}, self.tmp / 'pet')
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(json.loads((self.tmp / 'pet/agy-usage.json').read_text())['quota'], {'Pro': {'remaining_fraction': .5}})
+        self.assertEqual([p.name for p in (self.tmp / 'pet').iterdir()], ['agy-usage.json'])
+
+    def test_standalone_scripts_ignore_an_empty_state_home(self):
+        # Without Orbit's src beside them the scripts use their own fallback, which must not write to the cwd.
+        alone, cwd = self.tmp / 'alone', self.tmp / 'cwd'
+        alone.mkdir()
+        cwd.mkdir()
+        for name in ('emit.py', 'agy-usage.py'):
+            shutil.copy(ROOT / 'scripts' / name, alone / name)
+        env = {**self.env, 'XDG_STATE_HOME': ''}
+        _script(alone / 'emit.py', cwd, env, {'cwd': str(cwd)}, 'claude', 'done', '--session', 's1')
+        _script(alone / 'agy-usage.py', cwd, env, {'quota': {'Pro': {'remaining_fraction': .5}}})
+        state = self.tmp / '.local/state/agent-pet'
+        self.assertEqual(len(list((state / 'events').glob('*.json'))), 1)
+        self.assertTrue((state / 'agy-usage.json').is_file())
+        self.assertEqual(list(cwd.iterdir()), [])
+
+
+class IntegrationPathsTest(unittest.TestCase):
+    def test_empty_variables_count_as_unset(self):
+        names = ('XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'CLAUDE_CONFIG_DIR')
+        with mock.patch.dict(os.environ, dict.fromkeys(names, '')):
+            spec = importlib.util.spec_from_file_location('orbit_integration_empty', ROOT / 'scripts/integration.py')
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            claude, _ = module.hook_paths({})
+        for path in (module.CONFIG, module.DATA, module.STATE, claude):
+            self.assertTrue(path.is_absolute(), path)
+        self.assertEqual(claude, (module.HOME / '.claude/settings.json').resolve())
 
 
 if __name__ == '__main__':

@@ -10,7 +10,7 @@ from . import host
 from .store import codex_event, now_ms
 from .usage import normalize_agy, normalize_codex
 
-ROOT = Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')) / 'sessions'
+ROOT = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'sessions'
 TAIL_WINDOW = 262144
 
 

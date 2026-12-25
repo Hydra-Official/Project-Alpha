@@ -1,5 +1,4 @@
 """Dock one real Kitty Quick Access Terminal per output while Orbit holds stdin open."""
-import fcntl
 import json
 import os
 import select
@@ -199,6 +198,7 @@ def _follow(bar, monitor, runtime, env):
 
 
 def dock(bar):
+    import fcntl  # Linux only. Importing it here keeps the module's helpers importable on Windows.
     env = os.environ.copy()
     for key in ('LD_PRELOAD', 'GDK_BACKEND', 'PYTHONPATH'):
         env.pop(key, None)

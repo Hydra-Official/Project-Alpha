@@ -8,6 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'src'))
 from orbit.notes import Gdk, GLib, NotesPanel  # noqa: E402
+from orbit import note_attachments  # noqa: E402
 from orbit.note_images import import_image, thumbnail  # noqa: E402
 from orbit.paths import ROOT  # noqa: E402
 from gi.repository import Gio, Gtk  # noqa: E402
@@ -60,6 +61,20 @@ class QuickNotesTest(unittest.TestCase):
             self.wait_for_import(panel)
         panel.close()
 
+    def test_image_picker_filter_matches_by_suffix_on_windows(self):
+        # Windows has no MIME database, so 'image/*' alone matched no file in GTK's own chooser.
+        def info(name, kind):
+            file = Gio.FileInfo()
+            file.set_display_name(name)
+            file.set_content_type(kind)
+            return file
+        for windows, expected in ((True, True), (False, False)):
+            with self.subTest(windows=windows), mock.patch.object(note_attachments, 'WINDOWS', windows):
+                images = note_attachments.image_filter()
+                self.assertEqual(images.match(info('Shot.PNG', '.png')), expected)
+                self.assertEqual(images.match(info('photo.jpg', '.jpg')), expected)
+                self.assertFalse(images.match(info('notes.txt', '.txt')))
+
     def test_drop_images_and_preview_saved_copies_after_a_task(self):
         panel = self.panel()
         panel.buffer.set_text('- [ ] Check image')
@@ -72,7 +87,8 @@ class QuickNotesTest(unittest.TestCase):
         self.assertEqual(panel.book['notes'][0]['text'].count('![Image](images/'), 2)
         images = list((self.path.parent / 'images').iterdir())
         self.assertEqual(len(images), 1)
-        self.assertEqual(images[0].stat().st_mode & 0o777, 0o600)
+        if sys.platform != 'win32':  # Windows has no POSIX modes. The profile's ACL keeps the state folder private.
+            self.assertEqual(images[0].stat().st_mode & 0o777, 0o600)
         reopened = self.panel()
         reopened.preview_tab.emit('clicked')
         buf = reopened.preview.get_buffer()
@@ -103,7 +119,8 @@ class QuickNotesTest(unittest.TestCase):
         GLib.timeout_add(500, loop.quit)
         loop.run()
         self.assertFalse(first.status.get_visible())
-        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        if sys.platform != 'win32':
+            self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         second = self.panel()
         self.assertEqual(second.buffer.get_text(*second.buffer.get_bounds(), True), text)
         second.buffer.set_text('')

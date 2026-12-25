@@ -58,9 +58,10 @@ class FakeApi:
         return [(args[0], args[1]._obj) for name, args in self.log if name == 'Shell_NotifyIconW']
 
 
-def bare_tray(api, items=(), on_activate=None, on_hotkey=None):
+def bare_tray(api, items=(), on_activate=None, on_hotkey=None, on_end_session=None):
     tray = object.__new__(shell.Tray)
     tray.title, tray.items, tray.on_activate, tray.on_hotkey = 'Hornet · your agent companion', list(items), on_activate, on_hotkey
+    tray.on_end_session, tray._closed = on_end_session, threading.Event()
     tray.hwnd, tray.icon, tray.hotkey, tray._api = 0x10, 0x20, 'Win+Y', api
     tray._retries, tray._activated, tray._taskbar_created = 0, 0.0, 0xC0DE
     return tray
@@ -301,9 +302,34 @@ class TrayLogicTest(unittest.TestCase):
                                  (shell.MOD_CONTROL | shell.MOD_ALT | shell.MOD_NOREPEAT, 0x59)])
         self.assertIsNone(shell.first_hotkey(lambda modifiers, key: False))
 
+    @unittest.skipIf(sys.platform == 'win32', 'Windows has a shell')
     def test_constructor_reports_a_missing_shell(self):
         with self.assertRaises(OSError):
             shell.Tray('Orbit', [], lambda: None)  # Linux has no WinDLL
+
+    @unittest.skipUnless(sys.platform == 'win32', 'needs the Windows shell')
+    def test_real_window_starts_and_stops(self):
+        # No icon, so Windows records no tray entry for the test interpreter; no hotkey, so Orbit keeps Win+Y.
+        with mock.patch.object(shell.Tray, '_show_icon'):
+            tray = shell.Tray('Orbit test', [], lambda: None)
+            thread = tray._thread
+            tray.close()
+        self.assertFalse(thread.is_alive())
+
+    def test_window_lets_taskbar_created_through_uipi(self):
+        class WindowClass(ctypes.Structure):
+            _fields_ = [('style', ctypes.c_uint)]
+        api = FakeApi(RegisterWindowMessageW=0xC0DE, CreateWindowExW=0x10, CreateIconFromResourceEx=0x20)
+        api.WNDPROC, api.WNDCLASSW = (lambda proc: proc), (lambda **_: WindowClass())
+        tray = object.__new__(shell.Tray)
+        tray.on_hotkey = None
+        with mock.patch.object(shell, '_win32', return_value=api):
+            self.assertEqual(tray._create_window(), 0x10)
+        self.assertIn(('ChangeWindowMessageFilterEx', (0x10, 0xC0DE, shell.MSGFLT_ALLOW, None)), api.log)
+
+    def test_system_dpi_defaults_to_96(self):
+        with mock.patch.object(shell.ctypes, 'WinDLL', side_effect=OSError, create=True):
+            self.assertEqual(shell.system_dpi(), 96)
 
 
 @mock.patch.object(shell.GLib, 'idle_add', immediate)
@@ -393,6 +419,28 @@ class WindowProcTest(unittest.TestCase):
         tray.close()
         self.assertEqual(api.log, [('PostMessageW', (0x10, shell.WM_CLOSE, 0, 0))])
         tray._thread.join.assert_called_once()
+        self.assertTrue(tray._closed.is_set())
+
+    def test_end_session_quits_and_holds_the_reply_until_orbit_saves(self):
+        quits, replies = [], []
+        tray = bare_tray(FakeApi(), on_end_session=lambda: quits.append(1))
+        tray._thread = mock.Mock()
+        thread = threading.Thread(target=lambda: replies.append(tray._wndproc(0x10, shell.WM_ENDSESSION, 1, 0)))
+        thread.start()
+        thread.join(.2)
+        self.assertTrue(thread.is_alive())  # Windows could end Orbit once this returns
+        self.assertEqual(quits, [1])
+        tray.close()  # do_shutdown closes the tray after saving
+        thread.join(2)
+        self.assertEqual(replies, [0])
+
+    def test_cancelled_end_session_keeps_running(self):
+        quits, api = [], FakeApi(DefWindowProcW=0)
+        tray = bare_tray(api, on_end_session=lambda: quits.append(1))
+        self.assertEqual(tray._wndproc(0x10, shell.WM_ENDSESSION, 0, 0), 0)
+        self.assertEqual((quits, api.names()), ([], ['DefWindowProcW']))
+        bare_tray(api)._wndproc(0x10, shell.WM_ENDSESSION, 1, 0)  # nothing to save, so no wait
+        self.assertEqual(api.names(), ['DefWindowProcW'] * 2)
 
     def test_other_messages_and_errors_reach_def_window_proc(self):
         api = FakeApi(DefWindowProcW=42)
@@ -408,11 +456,17 @@ class AppTest(unittest.TestCase):
     def test_ui_scale(self):
         with mock.patch.object(host, 'WINDOWS', False):
             self.assertEqual(app.ui_factor([1, 2]), .5)
+            self.assertEqual(app.ui_factor([1, 2], dpi=120), .5)  # DPI is a Windows setting
             self.assertEqual(app.ui_factor([]), 1)
             self.assertEqual(app.ui_factor([2], '1.25'), 1.25)
         with mock.patch.object(host, 'WINDOWS', True):
-            self.assertEqual(app.ui_factor([1.5, 2]), 1)
-            self.assertEqual(app.ui_factor([2], '0.8'), .8)
+            self.assertEqual(app.ui_factor([1]), 1)
+            self.assertEqual(app.ui_factor([1], dpi=120), 1.25)  # 125 %: GTK 4.24 keeps scale 1
+            self.assertEqual(app.ui_factor([1.25], dpi=120), 1)  # a GTK that scales by 1.25 itself
+            self.assertEqual(app.ui_factor([1], dpi=168), 1.75)
+            self.assertEqual(app.ui_factor([2], dpi=144), .75)  # a GTK that rounds 150 % up to 2
+            self.assertEqual(app.ui_factor([2], dpi=192), 1)
+            self.assertEqual(app.ui_factor([2], '0.8', 120), .8)
 
     def fake(self, visible=True, shown=-100):
         window = mock.Mock(**{'get_visible.return_value': visible, 'summon_screen_point.return_value': True})
@@ -455,13 +509,14 @@ class AppTest(unittest.TestCase):
             self.assertEqual(app.main(), 0)
             orbit.assert_not_called()
 
-    def test_linux_build_keeps_the_sni_tray(self):
+    def test_each_build_imports_only_its_own_tray(self):
         code = ('import sys; sys.path.insert(0, sys.argv[1]); import orbit.app; '
                 'print("orbit.shell_windows" in sys.modules, "orbit.tray" in sys.modules)')
         with tempfile.TemporaryDirectory() as state:
             result = subprocess.run([sys.executable, '-c', code, str(ROOT / 'src')], capture_output=True, text=True,
                                     env={**os.environ, 'XDG_STATE_HOME': state}, timeout=60)
-        self.assertEqual(result.stdout.split(), ['False', 'True'], result.stderr)
+        self.assertEqual(result.stdout.split(), ['True', 'False'] if sys.platform == 'win32' else ['False', 'True'],
+                         result.stderr)
 
 
 class SummonScriptTest(unittest.TestCase):
@@ -487,6 +542,12 @@ class SummonScriptTest(unittest.TestCase):
     def test_linux_socket_path_is_unchanged(self):
         with mock.patch.dict(os.environ, XDG_RUNTIME_DIR='/run/user/1000'):
             self.assertEqual(self.summon.endpoint(), pathlib.Path('/run/user/1000/orbit-agent-pet-control.sock'))
+
+    def test_empty_xdg_variables_count_as_unset(self):
+        with mock.patch.dict(os.environ, XDG_RUNTIME_DIR='', XDG_STATE_HOME=''):
+            self.assertEqual(self.summon.endpoint(), pathlib.Path.home() / '.local/state/orbit-agent-pet-control.sock')
+            if app:
+                self.assertEqual(app.control_path(), self.summon.endpoint())
 
     def test_windows_reads_control_json_under_state_home(self):
         with mock.patch.dict(os.environ, XDG_STATE_HOME=self.dir.name):

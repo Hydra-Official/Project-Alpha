@@ -74,8 +74,9 @@ class InstallWindowsTest(unittest.TestCase):
         sentinel.touch()
         iw.main([])
         self.assertFalse(sentinel.exists())
-        argv = self.popen.call_args.args[0]
-        self.assertEqual(argv, ['C:/msys64/ucrt64/bin/pythonw.exe', '-X', 'utf8', str(self.app / 'orbit.pyw')])
+        # Explorer starts Orbit from its shortcut, so Orbit never inherits the MSYS2 shell's environment.
+        self.assertEqual(self.popen.call_args.args[0], [iw.native(iw.EXPLORER), iw.native(self.start_menu)])
+        self.assertNotIn('env', self.popen.call_args.kwargs)
         self.assertEqual(self.popen.call_args.kwargs['stdout'], subprocess.DEVNULL)
 
         iw.main(['--no-start', '--no-autostart'])
@@ -93,6 +94,20 @@ class InstallWindowsTest(unittest.TestCase):
         self.assertEqual(notes.read_text(), 'my notes')
         self.assertFalse(list(self.app.parent.glob('.install-*')))
         iw.uninstall_main([])
+
+    def test_shortcuts_recorded_in_an_older_folder_are_removed(self):
+        # The reverted port hardcoded %APPDATA%. A redirected Start menu leaves that copy behind.
+        old = self.home / 'Old Start Menu/Programs/Orbit.lnk'
+        iw.main(['--no-start'])
+        self.shortcut(old)
+        self.manifest.write_text(json.dumps({**self.record(), 'shortcuts': [str(old)]}), encoding='utf-8')
+        iw.main(['--no-start'])
+        self.assertFalse(old.exists())
+        self.assertTrue(self.start_menu.is_file())
+        self.shortcut(old)
+        self.manifest.write_text(json.dumps({**self.record(), 'shortcuts': [str(old)]}), encoding='utf-8')
+        iw.uninstall_main([])
+        self.assertFalse(old.exists() or self.start_menu.exists() or self.startup.exists())
 
     def test_check_writes_nothing(self):
         iw.main(['--check'])
@@ -167,7 +182,8 @@ class InstallWindowsTest(unittest.TestCase):
             self.assertEqual(removed, {'hooks': {'Stop': [{'hooks': [other]}]}})
 
     def test_linux_hook_command_is_unchanged(self):
-        command = integration.hook_edits({}, True)[integration.hook_paths({})[0]]
+        with mock.patch.object(integration, 'WINDOWS', False), mock.patch.object(integration, 'PYTHON', 'python3'):
+            command = integration.hook_edits({}, True)[integration.hook_paths({})[0]]
         stop = json.loads(command)['hooks']['Stop'][-1]['hooks'][0]['command']
         self.assertEqual(stop, shlex.join(['python3', str(self.app / 'scripts/emit.py'), 'claude', 'done']))
 
@@ -181,30 +197,125 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual((first[0], first[6], data[first[7]:first[7] + first[6]]), (16, 5, b'png-a'))
         self.assertEqual((second[0], data[second[7]:]), (0, b'png-bb'))
 
+    def make(self, link, app, result=0, write=b'L link'):
+        def run(argv, **kwargs):
+            if write:
+                pathlib.Path(kwargs['env']['ORBIT_LINK']).write_bytes(write)
+            return subprocess.CompletedProcess(argv, result, '', 'COM failed')
+        with mock.patch.object(iw, 'APP', app), mock.patch.object(iw, 'powershell', return_value='powershell.exe'), \
+             mock.patch.object(iw.subprocess, 'run', side_effect=run) as call, \
+             mock.patch.object(iw, 'PYTHONW', 'C:/Py/pythonw.exe'), mock.patch.object(iw.host, 'WINDOWS', False):
+            iw.make_shortcut(link)
+        return call.call_args.args[0], call.call_args.kwargs['env']
+
     def test_shortcut_paths_reach_powershell_only_through_the_environment(self):
         with tempfile.TemporaryDirectory() as tmp:
             link = pathlib.Path(tmp) / "O'Brien; $(calc)/Orbit.lnk"
             app = pathlib.Path(tmp) / 'App Data/Orbit/app'
-
-            def run(argv, **kwargs):
-                link.write_bytes(b'L')
-                return subprocess.CompletedProcess(argv, 0, '', '')
-            with mock.patch.object(iw, 'APP', app), mock.patch.object(iw, 'powershell', return_value='powershell.exe'), \
-                 mock.patch.object(iw.subprocess, 'run', side_effect=run) as call, \
-                 mock.patch.object(iw, 'PYTHONW', 'C:/Py/pythonw.exe'):
-                iw.make_shortcut(link)
-        argv, env = call.call_args.args[0], call.call_args.kwargs['env']
+            argv, env = self.make(link, app)
+            self.assertEqual(link.read_bytes(), b'L link')
+            self.assertEqual([path.name for path in link.parent.iterdir()], ['Orbit.lnk'], 'the draft is renamed')
         script = base64.b64decode(argv[argv.index('-EncodedCommand') + 1]).decode('utf-16-le')
         self.assertEqual(script, iw.SHORTCUT)
         self.assertNotIn(tmp, ' '.join(argv))
-        self.assertEqual(env['ORBIT_LINK'], str(link))
+        self.assertNotIn('-ExecutionPolicy', argv)
+        draft = pathlib.Path(env['ORBIT_LINK'])
+        self.assertEqual((draft.parent, draft.suffix), (link.parent, '.lnk'))
         self.assertEqual(env['ORBIT_TARGET'], 'C:/Py/pythonw.exe')
         self.assertEqual(env['ORBIT_ARGUMENTS'], subprocess.list2cmdline(['-X', 'utf8', str(app / 'orbit.pyw')]))
-        self.assertEqual(env['ORBIT_ICON'], str(app / 'orbit.ico') + ',0')
+        self.assertEqual(env['ORBIT_ICON'], str(app / 'orbit.ico'))
+
+    def test_failed_shortcut_keeps_the_previous_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            link = pathlib.Path(tmp) / 'Orbit.lnk'
+            link.write_bytes(b'previous')
+            for result, write in ((1, b'half written'), (0, None)):
+                with self.subTest(result=result), self.assertRaisesRegex(RuntimeError, 'Could not create'):
+                    self.make(link, pathlib.Path(tmp) / 'app', result, write)
+                self.assertEqual(link.read_bytes(), b'previous')
+                self.assertEqual([path.name for path in link.parent.iterdir()], ['Orbit.lnk'])
+
+    def test_empty_link_is_a_shell_link_header(self):
+        self.assertEqual(len(iw.EMPTY_LINK), 80)
+        self.assertEqual(struct.unpack('<I', iw.EMPTY_LINK[:4])[0], 0x4C)
+        self.assertEqual(iw.EMPTY_LINK[4:20].hex(), '0114020000000000c000000000000046')
+        self.assertEqual(struct.unpack('<I', iw.EMPTY_LINK[60:64])[0], 1)  # SW_SHOWNORMAL
+
+    @unittest.skipUnless(sys.platform == 'win32', 'needs the Windows shell')
+    def test_real_shortcut_keeps_names_outside_the_code_page(self):
+        # WScript.Shell failed here: it saves through the ANSI code page, so 李 and Ł became '?' or 'L'.
+        with tempfile.TemporaryDirectory() as tmp:
+            link = pathlib.Path(tmp) / 'Start Menu 李Ł/Orbit.lnk'
+            app = pathlib.Path(tmp) / "Kim Lée 李 O'Brien/Orbit/app"
+            with mock.patch.object(iw, 'APP', app):
+                iw.make_shortcut(link)
+                self.assertTrue(iw.owns_shortcut(link, {}))
+            data = link.read_bytes()
+            self.assertIn(pathlib.Path(iw.PYTHONW).name.encode('utf-16-le'), data)
+            self.assertEqual([path.name for path in link.parent.iterdir()], ['Orbit.lnk'])
+
+    def test_owned_shortcuts_match_either_slash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app, link = pathlib.PureWindowsPath('C:/Users/Kim Lee/AppData/Local/Orbit/app'), pathlib.Path(tmp, 'Orbit.lnk')
+            for written in ('C:\\Users\\Kim Lee\\AppData\\Local\\Orbit\\app\\orbit.pyw',
+                            'C:/Users/Kim Lee/AppData/Local/Orbit/app/orbit.pyw'):
+                link.write_bytes(b'L\0' + written.encode('utf-16-le'))
+                for windows in (True, False):
+                    with self.subTest(written=written, windows=windows), mock.patch.object(iw, 'APP', app), \
+                         mock.patch.object(iw.host, 'WINDOWS', windows):
+                        self.assertTrue(iw.owns_shortcut(link, {}))
+            link.write_bytes(b'someone else')
+            self.assertFalse(iw.owns_shortcut(link, {}))
+            self.assertTrue(iw.owns_shortcut(link, {'shortcuts': [str(link)]}))
+
+    def test_native_paths_use_backslashes_only_on_windows(self):
+        with mock.patch.object(iw.host, 'WINDOWS', True):
+            self.assertEqual(iw.native('C:/Users/Kim Lee/Orbit.lnk'), 'C:\\Users\\Kim Lee\\Orbit.lnk')
+        with mock.patch.object(iw.host, 'WINDOWS', False):
+            self.assertEqual(iw.native('/home/kim/Orbit.lnk'), '/home/kim/Orbit.lnk')
+
+    def test_start_menu_folders_come_from_the_shell(self):
+        self.assertEqual(iw.START_MENU.name, 'Orbit.lnk')
+        self.assertEqual(iw.STARTUP.name, 'Orbit.lnk')
+        with mock.patch.object(iw.host, 'WINDOWS', False):
+            self.assertEqual(iw.known_folder(iw.FOLDERID_PROGRAMS, 'fallback'), 'fallback')
+        if sys.platform == 'win32':
+            self.assertEqual(iw.known_folder('12345678-1234-1234-1234-123456789abc', 'fallback'), 'fallback')
+            self.assertTrue(iw.known_folder(iw.FOLDERID_STARTUP, None).is_dir())
+            self.assertEqual(iw.STARTUP.parent, iw.known_folder(iw.FOLDERID_STARTUP, None))
+
+    def test_python_org_python_points_to_msys2(self):
+        with mock.patch.object(iw.host, 'WINDOWS', True), mock.patch.object(iw.sysconfig, 'get_platform', return_value='win-amd64'), \
+             mock.patch.object(iw.subprocess, 'run') as run:
+            with self.assertRaises(RuntimeError) as error:
+                iw.check_runtime()
+        message = str(error.exception)
+        self.assertIn('MSYS2 UCRT64 Python', message)
+        self.assertIn('pacman -S --needed mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-gtk4', message)
+        self.assertIn('C:\\msys64\\ucrt64\\bin\\python.exe install.py', message)
+        run.assert_not_called()
+
+    def test_windows_terminal_alias_counts_outside_path(self):
+        # The MSYS2 shell leaves WindowsApps off PATH, so which() misses wt's App Execution Alias.
+        ok = subprocess.CompletedProcess([], 0, '', '')
+        with tempfile.TemporaryDirectory() as tmp:
+            alias = pathlib.Path(tmp, 'Microsoft/WindowsApps/wt.exe')
+            alias.parent.mkdir(parents=True)
+            alias.write_bytes(b'')
+            with mock.patch.dict(os.environ, LOCALAPPDATA=tmp), mock.patch.object(iw.subprocess, 'run', return_value=ok), \
+                 mock.patch.object(iw.sysconfig, 'get_platform', return_value='mingw_x86_64_ucrt_gnu'), \
+                 mock.patch.object(iw.terminal_windows.shutil, 'which', return_value=None), \
+                 contextlib.redirect_stdout(io.StringIO()) as out:
+                iw.check_runtime()
+                self.assertNotIn('Windows Terminal', out.getvalue())
+                alias.unlink()
+                iw.check_runtime()
+                self.assertIn('Install Windows Terminal', out.getvalue())
 
     def test_missing_gtk_names_the_msys2_packages(self):
         failed = subprocess.CompletedProcess([], 1, '', "ValueError: Namespace Gtk not available")
         with mock.patch.object(iw.subprocess, 'run', return_value=failed) as run, \
+             mock.patch.object(iw.sysconfig, 'get_platform', return_value='mingw_x86_64_ucrt_gnu'), \
              mock.patch.object(host, 'NO_WINDOW', {'creationflags': 0x08000000}), \
              mock.patch.object(iw.host, 'NO_WINDOW', {'creationflags': 0x08000000}):
             with self.assertRaises(RuntimeError) as error:
