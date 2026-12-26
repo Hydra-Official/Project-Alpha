@@ -150,6 +150,11 @@ popover.pill-popover .pill-item:hover, popover.pill-popover .pill-item.selected 
 popover.pill-popover .pill-item.h-claude label { color: #ee9877; }
 popover.pill-popover .pill-item.h-codex-cli label { color: #aaaaaa; }
 popover.pill-popover .pill-item.h-antigravity label { color: #8bdba4; }
+/* The pet's right-click menu, styled like the pickers so the GTK theme's colors don't show through. */
+popover.orbit-menu > contents { background: #302d33; border: 1px solid #ffffff20; border-radius: 12px; padding: 5px; box-shadow: 0 6px 16px #0006; }
+popover.orbit-menu modelbutton { background: none; border: none; box-shadow: none; outline: none; text-shadow: none; border-radius: 8px; padding: 8px 12px; min-height: 0; }
+popover.orbit-menu modelbutton label { color: #e6e1e9; }
+popover.orbit-menu modelbutton:hover, popover.orbit-menu modelbutton:selected, popover.orbit-menu modelbutton:focus-visible { background: #51484c; }
 
 window.orbit .toast { background: #252525; border-radius: 8px; padding: 8px; font-size: 11px; margin-top: 6px; }
 
