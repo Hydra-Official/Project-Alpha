@@ -645,6 +645,9 @@ class PetWindow(Gtk.ApplicationWindow):
         for label, action in (('Hide', 'app.hide'), ('Settings', 'app.settings'), ('Quit Orbit', 'app.quit')):
             menu.append(label, action)
         popover = Gtk.PopoverMenu.new_from_model(menu)
+        # Orbit's light text needs its own dark menu; the GTK theme's menu is light on Windows.
+        popover.set_has_arrow(False)
+        popover.add_css_class('orbit-menu')
         popover.set_parent(self.sprite)
         rect = Gdk.Rectangle()
         rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
