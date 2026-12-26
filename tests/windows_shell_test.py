@@ -459,9 +459,11 @@ class AppTest(unittest.TestCase):
             self.assertEqual(app.ui_factor([1, 2], dpi=120), .5)  # DPI is a Windows setting
             self.assertEqual(app.ui_factor([]), 1)
             self.assertEqual(app.ui_factor([2], '1.25'), 1.25)
+            self.assertEqual(app.ui_factor([2], overlay=False), 1)  # a regular window keeps GTK's scale
         with mock.patch.object(host, 'WINDOWS', True):
             self.assertEqual(app.ui_factor([1]), 1)
             self.assertEqual(app.ui_factor([1], dpi=120), 1.25)  # 125 %: GTK 4.24 keeps scale 1
+            self.assertEqual(app.ui_factor([1], dpi=120, overlay=False), 1.25)  # Windows always has its overlay
             self.assertEqual(app.ui_factor([1.25], dpi=120), 1)  # a GTK that scales by 1.25 itself
             self.assertEqual(app.ui_factor([1], dpi=168), 1.75)
             self.assertEqual(app.ui_factor([2], dpi=144), .75)  # a GTK that rounds 150 % up to 2

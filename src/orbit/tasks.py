@@ -39,7 +39,11 @@ def _codex_thread_in_terminal(thread):
     if host.WINDOWS:
         # Windows has no /proc. Another process's command line needs WMI or its PEB, so always reopen instead.
         return False
-    for pid in filter(str.isdigit, os.listdir('/proc')):
+    try:
+        processes = os.listdir('/proc')
+    except OSError:
+        return False
+    for pid in filter(str.isdigit, processes):
         try:
             if Path(f'/proc/{pid}/comm').read_text().strip() != 'codex':
                 continue

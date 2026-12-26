@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Orbit Download Progress",
+  "version": "1.0.0",
+  "description": "Send download names, sizes and status to your local Orbit pet.",
+  "permissions": ["downloads", "nativeMessaging"],
+  "background": {"service_worker": "progress.js"}
+}

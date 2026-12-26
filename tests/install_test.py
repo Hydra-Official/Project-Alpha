@@ -1,6 +1,7 @@
 """Test the public installer entry points against a private home and simulated compositor."""
 import json
 import os
+import plistlib
 import shlex
 import shutil
 import subprocess
@@ -10,6 +11,20 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def has_layer_shell():
+    if not sys.platform.startswith('linux'):
+        return False
+    import gi
+    try:
+        gi.require_version('Gtk4LayerShell', '1.0')
+    except ValueError:
+        return False
+    return True
+
+
+overlay_test = unittest.skipUnless(has_layer_shell(), 'requires GTK4 Layer Shell')
 
 
 @unittest.skipIf(sys.platform == 'win32', 'runs the Hyprland installer with POSIX shell stubs')
@@ -41,6 +56,7 @@ esac
         self.env = dict(os.environ, HOME=str(self.home), PATH=str(self.home) + ':' + os.environ['PATH'],
                         XDG_CONFIG_HOME=str(self.home / 'config'), XDG_DATA_HOME=str(self.data),
                         XDG_STATE_HOME=str(self.state.parent), CLAUDE_CONFIG_DIR=str(self.claude.parent))
+        self.env['HYPRLAND_INSTANCE_SIGNATURE'] = 'test-session'
         for key in ('LD_PRELOAD', 'PYTHONPATH'):
             self.env.pop(key, None)
 
@@ -52,8 +68,9 @@ esac
     def install(self, *args, fail=False):
         return self.run_command(sys.executable, ROOT / 'install.py', '--no-start', *args, fail=fail)
 
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux dynamic loader')
     def test_layer_shell_errors_name_the_arch_package_before_writing_files(self):
-        # The dependency probe uses python3 from PATH. Keep the host libraries intact.
+        # Simulate failure in the selected Python interpreter without changing host libraries.
         python = self.home / 'python3'
         for message, code in [
             ("ERROR: ld.so: object 'libgtk4-layer-shell.so.0' from LD_PRELOAD cannot be preloaded", 0),
@@ -62,12 +79,91 @@ esac
             with self.subTest(message=message):
                 python.write_text(f'#!/bin/sh\necho {shlex.quote(message)} >&2\nexit {code}\n')
                 python.chmod(0o755)
-                result = self.install(fail=True)
+                result = self.run_command(sys.executable, '-c',
+                    'import sys,runpy; sys.executable=sys.argv.pop(1); sys.argv.pop(0); '
+                    'runpy.run_path(sys.argv[0], run_name="__main__")',
+                    python, ROOT / 'install.py', '--hyprland', '--no-start', fail=True)
                 self.assertIn('sudo pacman -S gtk4-layer-shell', result)
                 self.assertNotIn('Traceback', result)
                 self.assertEqual(self.config.read_text(), '-- existing config\n')
                 self.assertFalse(self.app.exists())
 
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux desktop entry')
+    def test_linux_windowed_lifecycle(self):
+        self.env.pop('HYPRLAND_INSTANCE_SIGNATURE')
+        self.config.unlink()
+        (self.home / 'hyprctl').unlink()
+        login = self.home / 'config/autostart' / self.desktop.name
+        self.assertIn('windowed', self.install('--check'))
+        self.assertFalse(self.app.exists())
+        self.install()
+        self.assertEqual(login.read_text(), self.desktop.read_text())
+        self.assertEqual((self.app / '.orbit-runtime').read_text().splitlines(), [sys.executable, 'windowed'])
+        self.assertIn('windowed', self.run_command(self.command, '--check'))
+        self.install('--no-autostart')
+        self.assertFalse(login.exists())
+        self.install('--autostart')
+        self.run_command(self.command, '--uninstall')
+        self.assertFalse(login.exists())
+        self.assertFalse(self.app.exists())
+        self.assertFalse(self.config.exists())
+
+    @overlay_test
+    def test_switch_modes_and_protect_unrelated_login_entry(self):
+        login = self.home / 'config/autostart' / self.desktop.name
+        login.parent.mkdir()
+        login.write_text('private')
+        self.assertIn('Another login entry', self.install('--windowed', fail=True))
+        self.assertEqual(login.read_text(), 'private')
+        login.unlink()
+        self.install('--hyprland')
+        self.install('--windowed')
+        self.assertTrue(login.exists())
+        self.assertEqual(self.config.read_text(), '-- existing config\n')
+        self.install('--hyprland')
+        self.assertFalse(login.exists())
+        self.assertEqual(self.config.read_text().count('SUPER + Y'), 1)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux native messaging paths')
+    def test_browser_registration_is_optional_and_removable(self):
+        self.install('--windowed')
+        manifest = self.home / 'config/google-chrome/NativeMessagingHosts/foundation.orbit.downloads.json'
+        self.assertFalse(manifest.exists())
+        self.run_command(self.command, '--browser', 'chrome', 'invalid', fail=True)
+        self.run_command(self.command, '--browser', 'chrome', 'a' * 32)
+        host = json.loads(manifest.read_text())
+        self.assertEqual(host['allowed_origins'], ['chrome-extension://' + 'a' * 32 + '/'])
+        self.assertTrue(os.access(host['path'], os.X_OK))
+        self.assertTrue((self.app / 'browser/firefox/manifest.json').is_file())
+        self.run_command(self.command, '--browser', 'chrome', '--remove')
+        self.assertFalse(manifest.exists())
+        self.run_command(self.command, '--browser', 'chrome', 'a' * 32)
+        self.run_command(self.command, '--uninstall')
+        self.assertFalse(manifest.exists())
+
+    def test_macos_bundle_and_login_files(self):
+        def mac(script, *flags):
+            return self.run_command(sys.executable, '-c',
+                'import platform,runpy,sys; platform.system=lambda: "Darwin"; sys.argv.pop(0); '
+                'runpy.run_path(sys.argv[0], run_name="__main__")', ROOT / script, *flags)
+
+        mac('install.py', '--no-start')
+        bundle = self.home / 'Applications/Orbit.app'
+        login = self.home / 'Library/LaunchAgents/foundation.orbit.AgentPet.plist'
+        info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
+        launcher = bundle / 'Contents/MacOS' / info['CFBundleExecutable']
+        self.assertTrue(os.access(launcher, os.X_OK))
+        self.assertEqual(shlex.split(launcher.read_text().splitlines()[1]), ['exec', str(self.command)])
+        self.assertEqual(plistlib.loads(login.read_bytes())['ProgramArguments'], [str(self.command)])
+        self.assertFalse(self.desktop.exists())
+        mac('install.py', '--no-start', '--no-autostart')
+        self.assertFalse(login.exists())
+        mac('uninstall.py')
+        self.assertFalse(bundle.is_symlink())
+        self.assertFalse(self.app.exists())
+        self.assertEqual(self.config.read_text(), '-- existing config\n')
+
+    @overlay_test
     def test_reinstall_and_uninstall_without_checkout(self):
         self.install('--check')
         self.assertFalse(self.data.exists())
@@ -116,6 +212,7 @@ esac
         self.assertFalse((self.state / 'install.json').exists())
         self.run_command(sys.executable, ROOT / 'uninstall.py')
 
+    @overlay_test
     def test_previous_portable_install_and_agent_hooks_migrate_once(self):
         old = self.home / 'old checkout'
         self.state.mkdir(parents=True)
@@ -143,6 +240,7 @@ esac
         self.assertEqual(json.loads(self.claude.read_text()), {'model': 'keep', 'hooks': {'Stop': [{'hooks': [other]}]}})
         self.assertEqual(json.loads(self.agy.read_text()), {'keep': True})
 
+    @overlay_test
     def test_rejected_update_restores_config_hooks_and_running_copy(self):
         self.install()
         previous = self.config.read_text()
@@ -160,7 +258,7 @@ esac
     def test_unrelated_command_is_preserved(self):
         self.command.parent.mkdir(parents=True)
         self.command.write_text('existing command')
-        self.assertIn('already exists', self.install(fail=True))
+        self.assertIn('already exists', self.install('--windowed', fail=True))
         self.assertEqual(self.command.read_text(), 'existing command')
         self.assertFalse(self.app.exists())
         self.assertEqual(self.config.read_text(), '-- existing config\n')

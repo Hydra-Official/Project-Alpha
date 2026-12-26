@@ -13,6 +13,7 @@ os.environ['XDG_STATE_HOME'] = tempfile.mkdtemp()
 
 from orbit import settings, sprite  # noqa: E402
 from orbit.desktop_ipc import desktop_url  # noqa: E402
+from orbit.inbox import preview as inbox_preview  # noqa: E402
 from orbit.music import progress  # noqa: E402
 from orbit.note_markdown import preview  # noqa: E402
 from orbit.note_store import new_note, read_book  # noqa: E402
@@ -317,6 +318,23 @@ class SettingsTest(unittest.TestCase):
         bad = settings.normalize({'pinPanels': 'yes', 'terminalWidth': True, 'terminalHeight': float('nan')})
         self.assertFalse(bad['pinPanels'])
         self.assertEqual((bad['terminalWidth'], bad['terminalHeight']), (640, 350))
+
+    def test_inbox_migration_and_opt_out(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(settings, 'SETTINGS_FILE', pathlib.Path(folder) / 'settings.json'):
+            order = ['terminal', 'music', 'notes']
+            settings.SETTINGS_FILE.write_text(json.dumps({'toolbar': order}))
+            saved = settings.load()
+            self.assertEqual(saved['toolbar'], ['terminal', 'music', 'inbox', 'downloads', 'notes'])
+            saved['toolbar'] = order
+            settings.save(saved)
+            self.assertEqual(settings.load()['toolbar'], order)
+
+    def test_inbox_source_detection(self):
+        self.assertIsNone(inbox_preview('Editor', '', 'Discord', 'mail.google.com'))
+        self.assertIsNone(inbox_preview('Firefox', '', 'Other', 'mail.google.com.example.org'))
+        self.assertEqual(inbox_preview('App', 'com.discordapp.Discord', 'A', 'Hi &amp; bye'),
+                         ('Discord', 'A', 'Hi & bye'))
+        self.assertEqual(inbox_preview('Chrome', '', 'A', 'https://mail.google.com/')[0], 'Gmail')
 
     def test_music_progress(self):
         self.assertEqual(progress(250000, 1000000), .25)

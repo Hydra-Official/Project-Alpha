@@ -293,7 +293,8 @@ class PetWindowTest(unittest.TestCase):
     def test_linux_summon_keeps_the_layer_shell_path(self):
         here, right = monitor(0, 0, 1920, 1080), monitor(1920, 0, 2560, 1440)
         fake = bind(types.SimpleNamespace(get_display=lambda: mock.Mock(**{'get_monitors.return_value': Monitors(here, right)}),
-                                          _monitor=lambda: here, add_flea=mock.Mock(), _move_to_monitor=mock.Mock()),
+                                          _monitor=lambda: here, add_flea=mock.Mock(), _move_to_monitor=mock.Mock(),
+                                          overlay_mode=True),
                     '_bounds')
         with mock.patch.object(window, 'WINDOWS', False):
             window.PetWindow.summon(fake, 100, 200)
@@ -376,7 +377,8 @@ class PetWindowTest(unittest.TestCase):
             state = pathlib.Path(tmp)
             overlay = types.SimpleNamespace(monitor=None, place=mock.Mock())
             fake = bind(types.SimpleNamespace(get_display=lambda: mock.Mock(**{'get_monitors.return_value': Monitors(PRIMARY, LEFT)}),
-                                              get_surface=lambda: None, overlay=overlay, pet_x=12.4, pet_y=30),
+                                              get_surface=lambda: None, overlay=overlay, pet_x=12.4, pet_y=30,
+                                              overlay_mode=True, position_file=state / 'position-gtk.json'),
                         '_monitor')
             with mock.patch.object(window, 'WINDOWS', True), mock.patch.object(window, 'STATE_DIR', state), \
                     mock.patch.object(window, 'POSITION_FILE', state / 'position.json'), \
@@ -393,6 +395,11 @@ class PetWindowTest(unittest.TestCase):
             self.assertEqual((fake.pet_x, fake.pet_y), (12, 30))
 
 
+def has_layer_shell():
+    import gi
+    return bool(gi.Repository.get_default().enumerate_versions('Gtk4LayerShell'))
+
+
 class ImportTest(unittest.TestCase):
     def run_code(self, code):
         with tempfile.TemporaryDirectory() as tmp:
@@ -400,18 +407,19 @@ class ImportTest(unittest.TestCase):
                                     env={**os.environ, 'XDG_STATE_HOME': tmp})
         return result.stdout.split()
 
-    @unittest.skipIf(sys.platform == 'win32', 'Gtk4LayerShell is Linux only')
+    @unittest.skipUnless(has_layer_shell(), 'requires GTK4 Layer Shell')
     def test_linux_import_skips_the_windows_overlay(self):
         self.assertEqual(self.run_code(
-            'import sys, gi; import orbit.window as w; '
+            'import os; os.environ["ORBIT_MODE"] = "hyprland"; import sys, gi; import orbit.window as w; '
             'print("orbit.overlay_windows" in sys.modules, gi.get_required_version("Gtk4LayerShell"), '
             '"present" in vars(w.PetWindow))'), ['False', '1.0', 'False'])
 
     def test_windows_import_skips_layer_shell(self):
         self.assertEqual(self.run_code(
+            'import os; os.environ["ORBIT_MODE"] = "hyprland"; '
             'import sys, gi; from orbit import host; host.WINDOWS = True; import orbit.window as w; '
             'print(gi.get_required_version("Gtk4LayerShell"), "gi.repository.Gtk4LayerShell" in sys.modules, '
-            'hasattr(w, "LayerShell"), "present" in vars(w.PetWindow), callable(w.PetWindow.summon_screen_point))'),
+            'w.LayerShell is not None, "present" in vars(w.PetWindow), callable(w.PetWindow.summon_screen_point))'),
             ['None', 'False', 'False', 'True', 'True'])
 
 

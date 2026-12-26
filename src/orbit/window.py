@@ -1,8 +1,9 @@
-"""The pet overlay: one transparent gtk4-layer-shell surface covering a monitor.
+"""Orbit companion in a regular GTK window or a transparent overlay.
 
-Only the visible controls accept input; the rest of the surface has an empty
-input region, so clicks fall through to the windows underneath. On Windows,
-overlay_windows provides the same with a topmost window over the work area.
+On Hyprland the overlay is a gtk4-layer-shell surface covering a monitor. On Windows,
+overlay_windows provides a topmost window over the work area. Only the visible controls
+accept input; the rest of the overlay has an empty input region, so clicks fall through
+to the windows underneath.
 """
 import json
 import os
@@ -20,8 +21,6 @@ from .host import WINDOWS
 
 gi.require_version('Gdk', '4.0')
 gi.require_version('Gtk', '4.0')
-if not WINDOWS:
-    gi.require_version('Gtk4LayerShell', '1.0')
 gi.require_version('Gsk', '4.0')
 gi.require_version('GdkPixbuf', '2.0')
 gi.require_version('Graphene', '1.0')
@@ -29,12 +28,12 @@ from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk, Pango  # noqa: E40
 
 if WINDOWS:
     from .overlay_windows import Overlay, inside, monitor_key  # noqa: E402
-else:
-    from gi.repository import Gtk4LayerShell as LayerShell  # noqa: E402
 
 from . import settings as prefs  # noqa: E402
 from .activity import Activity  # noqa: E402
 from .notifications import NotificationFeed, task_key  # noqa: E402
+from .download_panel import Downloads, Ring  # noqa: E402
+from .inbox import Inbox  # noqa: E402
 from .music import MusicPanel  # noqa: E402
 from .notes import NotesPanel  # noqa: E402
 from .paths import POSITION_FILE, ROOT, STATE_DIR  # noqa: E402
@@ -43,6 +42,11 @@ from .store import Store, now_ms  # noqa: E402
 from .tasks import open_threads, start_task  # noqa: E402
 from .usage import agy_usage, available_usage, claude_usage, codex_usage, recent_usage  # noqa: E402
 from .usage_panel import USAGE_COLORS, UsagePanel  # noqa: E402
+
+LayerShell = None
+if not WINDOWS and os.environ.get('ORBIT_MODE') == 'hyprland':
+    gi.require_version('Gtk4LayerShell', '1.0')
+    from gi.repository import Gtk4LayerShell as LayerShell
 
 NAMES = {'claude': 'Claude Code', 'codex-cli': 'Codex CLI', 'codex-desktop': 'Codex Desktop', 'antigravity': 'AGY CLI'}
 # Convert pixel sizes to logical units on fractionally scaled monitors.
@@ -120,11 +124,13 @@ class PetWindow(Gtk.ApplicationWindow):
         self.last_completion, self.celebrating = None, False
         self.selected_thread, self.threads = '', []
 
+        # Windows always has its overlay. Elsewhere the layer surface needs Hyprland mode and layer-shell support.
+        self.overlay_mode = WINDOWS or bool(LayerShell and LayerShell.is_supported())
         if WINDOWS:
             self.overlay = Overlay(self, self.layout)
             # Alt+F4 reaches the overlay while a panel has focus. Hide the pet as the menu's Hide does.
             self.connect('close-request', lambda *_: self.get_application().activate_action('hide', None) or True)
-        else:
+        elif self.overlay_mode:
             LayerShell.init_for_window(self)
             LayerShell.set_namespace(self, 'orbit')
             LayerShell.set_layer(self, LayerShell.Layer.OVERLAY)
@@ -133,6 +139,22 @@ class PetWindow(Gtk.ApplicationWindow):
             LayerShell.set_exclusive_zone(self, -1)
             # No keyboard focus by default, only panels with text input ask for it.
             LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.NONE)
+        else:
+            self.set_default_size(560, 680)
+            self.set_size_request(400, 460)
+            self.add_css_class('windowed')
+            header = Gtk.HeaderBar()
+            header.pack_end(Gtk.Button(label='Settings', action_name='app.settings'))
+            self.set_titlebar(header)
+            self.connect('close-request', lambda *_: app.quit() or True)
+        self.unavailable_buttons = set() if self.overlay_mode else {'terminal'}
+        if sys.platform == 'darwin':
+            self.unavailable_buttons.update(('music', 'inbox'))
+        elif WINDOWS:
+            # Neither has a Windows version yet: the inbox reads freedesktop notifications over D-Bus,
+            # and download tracking listens on a Unix datagram socket.
+            self.unavailable_buttons.update(('inbox', 'downloads'))
+        self.position_file = POSITION_FILE.with_name('position-gtk.json' if self.overlay_mode else 'position-window.json')
         self._restore_position()
 
         self.fixed = Gtk.Fixed()
@@ -143,8 +165,16 @@ class PetWindow(Gtk.ApplicationWindow):
             root = Gtk.Overlay()
             root.add_overlay(self.fixed)
             self.set_child(root)
-        else:
+        elif self.overlay_mode:
             self.set_child(self.fixed)
+        else:
+            # Keep moving children out of the window's minimum size calculation.
+            canvas = Gtk.DrawingArea()
+            canvas.connect('resize', lambda *_: GLib.idle_add(self.layout))
+            stage = Gtk.Overlay(child=canvas)
+            stage.add_overlay(self.fixed)
+            stage.set_clip_overlay(self.fixed, True)
+            self.set_child(stage)
         self._build_pet()
         self._build_toolbar()
         self._build_panel()
@@ -205,11 +235,20 @@ class PetWindow(Gtk.ApplicationWindow):
             button.update_property([Gtk.AccessibleProperty.LABEL], [tip])
             self.toolbar_buttons[view] = button
             button.connect('clicked', lambda _b, v=view: self._toggle_view(v))
-            if view == 'cards':
+            if view == 'downloads':
+                overlay = Gtk.Overlay(child=button)
+                self.download_ring = Ring()
+                overlay.add_overlay(self.download_ring)
+                self.toolbar_items[view] = overlay
+            elif view in ('cards', 'inbox'):
                 overlay = Gtk.Overlay(child=button, overflow=Gtk.Overflow.VISIBLE)
-                self.badge = Gtk.Label(css_classes=['badge'], halign=Gtk.Align.END, valign=Gtk.Align.START, visible=False, can_target=False)
-                overlay.add_overlay(self.badge)
-                overlay.set_clip_overlay(self.badge, False)
+                badge = Gtk.Label(css_classes=['badge'], halign=Gtk.Align.END, valign=Gtk.Align.START, visible=False, can_target=False)
+                if view == 'cards':
+                    self.badge = badge
+                else:
+                    self.inbox_badge = badge
+                overlay.add_overlay(badge)
+                overlay.set_clip_overlay(badge, False)
                 overlay.connect('get-child-position', self._badge_position)
                 self.toolbar_items[view] = overlay
             else:
@@ -250,7 +289,9 @@ class PetWindow(Gtk.ApplicationWindow):
         prefs.save(self.settings)
 
     def _sync_toolbar(self):
-        order = self.settings['toolbar']
+        order = [key for key in self.settings['toolbar'] if key not in self.unavailable_buttons]
+        if not order:
+            order = ['notes']
         if order == self._shown_buttons:
             return
         self._shown_buttons = order.copy()
@@ -270,6 +311,12 @@ class PetWindow(Gtk.ApplicationWindow):
         rect.x, rect.y, rect.width, rect.height = overlay.get_width() - width + px(1), -px(7), width, height
         return True
 
+    def _inbox_changed(self, count):
+        self.inbox_badge.set_label(str(count))
+        self.inbox_badge.set_visible(bool(count))
+        if self.panel_view == 'inbox':
+            self.layout()
+
     def _build_panel(self):
         self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=['panel'], visible=False)
         self.panel.set_size_request(PANEL_W, -1)
@@ -288,6 +335,19 @@ class PetWindow(Gtk.ApplicationWindow):
         self.stack.add_named(self.usage_scroll, 'usage')
         self.music = MusicPanel(self.get_application().get_dbus_connection(), self._playback_changed, self.settings['preferredPlayer'])
         self.stack.add_named(self.music, 'music')
+        self.inbox = Inbox(self._inbox_changed)
+        self.inbox_scroll = Gtk.ScrolledWindow(child=self.inbox, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.stack.add_named(self.inbox_scroll, 'inbox')
+        self.inbox.enable('inbox' in self.settings['toolbar'] and 'inbox' not in self.unavailable_buttons)
+        self.download_notice = Gtk.Label(visible=False, can_target=False, max_width_chars=34,
+                                         ellipsize=Pango.EllipsizeMode.MIDDLE, css_classes=['download-notice'])
+        self.fixed.put(self.download_notice, 0, 0)
+        self.download_timeout = self.download_done = None
+        self.downloads = Downloads(self.download_ring, self._downloads_changed)
+        self.download_scroll = Gtk.ScrolledWindow(child=self.downloads, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.stack.add_named(self.download_scroll, 'downloads')
+        self.downloads.enable('downloads' in self.settings['toolbar'] and 'downloads' not in self.unavailable_buttons,
+                              self.settings['downloadFolders'])
         self.notes = NotesPanel(px)
         self.stack.add_named(self.notes, 'notes')
         self.terminal = None
@@ -377,6 +437,8 @@ class PetWindow(Gtk.ApplicationWindow):
         return monitor or self.get_display().get_monitors().get_item(0)
 
     def _area(self):
+        if not self.overlay_mode:
+            return self.fixed.get_width() or 560, self.fixed.get_height() or 620
         width, height = self.get_width(), self.get_height()
         if not width:
             if WINDOWS:
@@ -395,13 +457,13 @@ class PetWindow(Gtk.ApplicationWindow):
 
     def _restore_position(self):
         try:
-            saved = json.loads(POSITION_FILE.with_name('position-gtk.json').read_text())
+            saved = json.loads(self.position_file.read_text())
         except (OSError, ValueError):
             saved = {}
         monitors = self.get_display().get_monitors()
         for i in range(monitors.get_n_items()):
             monitor = monitors.get_item(i)
-            if _monitor_key(monitor) == saved.get('monitor'):
+            if self.overlay_mode and _monitor_key(monitor) == saved.get('monitor'):
                 if not WINDOWS:
                     LayerShell.set_monitor(self, monitor)
                 self._pinned_monitor = monitor
@@ -412,7 +474,7 @@ class PetWindow(Gtk.ApplicationWindow):
     def save_position(self):
         try:
             STATE_DIR.mkdir(parents=True, exist_ok=True)
-            POSITION_FILE.with_name('position-gtk.json').write_text(json.dumps(
+            self.position_file.write_text(json.dumps(
                 {'monitor': _monitor_key(self._monitor()), 'x': round(self.pet_x), 'y': round(self.pet_y)}))
         except OSError:
             pass
@@ -469,6 +531,11 @@ class PetWindow(Gtk.ApplicationWindow):
             self.bar_shift = shift
             self.mini_usage.queue_draw()
         self._place(self.toolbar, bar_x, bar_y)
+        if self.download_notice.get_visible():
+            notice_w = self.download_notice.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
+            notice_h = self.download_notice.measure(Gtk.Orientation.VERTICAL, notice_w)[1]
+            y = bar_y - notice_h - GAP if above else bar_y + th + GAP
+            self._place(self.download_notice, max(0, min(center - notice_w / 2, width - notice_w)), y)
         if self.terminal and not self.terminal_timer and self._terminal_rect() != self.terminal_rect:
             self.terminal_timer = GLib.timeout_add(16, self._move_terminal)
         # The resting bar morphs into the toolbar: morph 0 is the 32x6 bar, 1 the full toolbar.
@@ -481,7 +548,7 @@ class PetWindow(Gtk.ApplicationWindow):
         if self.panel.get_visible():
             # Size the scrolled views to their content, capped at the room on that side of the pet.
             room = (bar_y - GAP - 8) if above else (height - bar_y - th - GAP - 8)
-            for scroll in (self.cards_scroll, self.usage_scroll):
+            for scroll in (self.cards_scroll, self.usage_scroll, self.inbox_scroll, self.download_scroll):
                 content = scroll.get_child().measure(Gtk.Orientation.VERTICAL, PANEL_W - px(24))[1]
                 # Limits are shown in full; they scroll only when the screen has no room.
                 cap = room - px(10) if scroll is self.usage_scroll else min(PANEL_H, room - 40)
@@ -566,11 +633,15 @@ class PetWindow(Gtk.ApplicationWindow):
 
     def _realized(self, *_):
         # GTK may reset the input region on resize, so reapply it after every frame.
+        if not self.overlay_mode:
+            return
         self.get_surface().set_input_region(cairo.Region())
         self.get_frame_clock().connect('after-paint', lambda *_: self.update_input_region(force=True))
         GLib.idle_add(self.layout)
 
     def update_input_region(self, force=False):
+        if not self.overlay_mode:
+            return False
         surface = self.get_surface()
         if not surface:
             return False
@@ -643,7 +714,8 @@ class PetWindow(Gtk.ApplicationWindow):
     def _context_menu(self, gesture, _n, x, y):
         menu = Gio.Menu()
         for label, action in (('Hide', 'app.hide'), ('Settings', 'app.settings'), ('Quit Orbit', 'app.quit')):
-            menu.append(label, action)
+            if self.overlay_mode or action != 'app.hide':
+                menu.append(label, action)
         popover = Gtk.PopoverMenu.new_from_model(menu)
         # Orbit's light text needs its own dark menu; the GTK theme's menu is light on Windows.
         popover.set_has_arrow(False)
@@ -682,9 +754,14 @@ class PetWindow(Gtk.ApplicationWindow):
         if value['controls'] != self.settings['controls']:
             self.toolbar_pinned = value['controls']
         self.settings = value
+        self.inbox.enable('inbox' in value['toolbar'] and 'inbox' not in self.unavailable_buttons)
+        self.downloads.enable('downloads' in value['toolbar'] and 'downloads' not in self.unavailable_buttons,
+                              value['downloadFolders'])
+        if 'downloads' not in value['toolbar']:
+            self._hide_download_notice()
         self.music.prefer(value['preferredPlayer'])
         self._read_progress()
-        if self.panel_view in ('notes', 'usage', 'music', 'cards', 'terminal') and self.panel_view not in value['toolbar']:
+        if self.panel_view in ('notes', 'usage', 'music', 'inbox', 'downloads', 'cards', 'terminal') and self.panel_view not in value['toolbar']:
             self.open_panel(None)
         if list(value['fleaMinutes']) != getattr(self, '_flea_range', None):
             self._arm_random_flea()
@@ -720,13 +797,58 @@ class PetWindow(Gtk.ApplicationWindow):
         self.celebrating = False
         self.update_sprite()
 
+    def _downloads_changed(self):
+        if self.panel_view == 'downloads':
+            self.layout()
+
+    def _hide_download_notice(self):
+        self.download_notice.set_visible(False)
+        self.download_done = None
+        if self.download_timeout:
+            GLib.source_remove(self.download_timeout)
+            self.download_timeout = None
+        return False
+
+    def _download_events(self):
+        events = self.downloads.poll()
+        if not events:
+            return
+        self._hide_download_notice()
+        status, path = events[-1]
+        tracker = self.downloads.watch.tracker
+        item = tracker.active.get(path) or next((i for i in tracker.recent if i.path == path), None)
+        origin = f'{item.origin} · ' if item and item.origin else ''
+        text = f'{origin}{status} · {path.name}' if len(events) == 1 else f'Downloads · {len(events)} updates'
+        if any(event in ('Complete', 'Saved') for event, _ in events):
+            self.download_done = ('download', time.monotonic())
+        if not self.get_visible() or (not self.overlay_mode and not self.is_active()):
+            app = self.get_application()
+            if app.get_dbus_connection() and sys.platform != 'darwin':
+                notification = Gio.Notification.new('Orbit · Downloads')
+                notification.set_body(text)
+                notification.set_default_action('app.downloads')
+                app.send_notification('downloads', notification)
+        if not self.panel_view:
+            self.download_notice.set_text(text)
+            self.download_notice.set_visible(True)
+            self.layout()
+        elif self.panel_view != 'downloads':
+            self.show_toast(text)
+        self.download_timeout = GLib.timeout_add(3500, self._hide_download_notice)
+
     def update_sprite(self):
+        state = self.state
+        if state == 'idle':
+            if self.download_done:
+                state = 'done'
+            elif self.downloads.working:
+                state = 'working'
         self.sprite.dancing = (self.music.playing and self.settings['dance'] and self.settings['animations']
-                               and self.state == 'idle' and not self.walking and not self.dragging)
+                               and state == 'idle' and not self.walking and not self.dragging)
         if self.settings['petMode'] != 'sprite':
             self.celebrating = False
             self.sprite.set_robot({'body': self.settings['bodyColor'], 'accent': self.settings['accentColor'],
-                                   'face': self.settings['face'], 'state': self.state}, self.settings['animations'] and not self.dragging)
+                                   'face': self.settings['face'], 'state': state}, self.settings['animations'] and not self.dragging)
             return
         pet = self._active_pet()
         sheets = pet.get('spriteSheets') or {}
@@ -740,15 +862,16 @@ class PetWindow(Gtk.ApplicationWindow):
                 config = self.sprite.config
         # The notification remains recent for 30 seconds. Celebrate its event
         # once, even if another activity interrupts it or the store polls again.
-        if (not config and self.state == 'done' and self.settings['animations']
+        if (not config and state == 'done' and self.settings['animations']
                 and sheets.get('done', {}).get('clips') and sheets.get('idle')):
-            event = max(s['time'] for s in self.sessions if s['status'] == 'done')
+            event = (self.download_done if self.state == 'idle' else
+                     max(s['time'] for s in self.sessions if s['status'] == 'done'))
             if event != self.last_completion:
                 self.last_completion, self.celebrating = event, True
             config = {**sheets['done'], 'event': event} if self.celebrating else sheets['idle']
         else:
             self.celebrating = False
-        config = config or sheets.get(self.state) or sheets.get('idle')
+        config = config or sheets.get(state) or sheets.get('idle')
         original = -1 if (config or {}).get('facing', pet.get('facing')) == 'left' else 1
         self.sprite.set_sprite(config, self.settings['animations'], self.direction * original < 0,
                                once=self.celebrating,
@@ -870,6 +993,8 @@ class PetWindow(Gtk.ApplicationWindow):
             else:
                 button.remove_css_class('active')
         self.panel_view = view
+        if view:
+            self.download_notice.set_visible(False)
         self.pin.set_visible(view is not None)
         self.pin_divider.set_visible(view is not None)
         if view == 'terminal':
@@ -877,11 +1002,11 @@ class PetWindow(Gtk.ApplicationWindow):
             self.layout()
             self._open_terminal()
             view = None  # Kitty provides its own Wayland surface.
-        typing = view in ('chat', 'notes', 'usage', 'music')
+        typing = view in ('chat', 'notes', 'usage', 'music', 'inbox')
         if WINDOWS:
             # The click that opened the panel lets Orbit take the foreground for the fields it focuses.
             self.overlay.set_focusable(typing, activate=view in ('chat', 'notes'))
-        else:
+        elif self.overlay_mode:
             keyboard = LayerShell.KeyboardMode.ON_DEMAND if typing else LayerShell.KeyboardMode.NONE
             LayerShell.set_keyboard_mode(self, keyboard)
         if view:
@@ -956,6 +1081,7 @@ class PetWindow(Gtk.ApplicationWindow):
             self._show_progress(None, None)
 
     def _poll(self):
+        self._download_events()
         self._read_progress()
         self.activity.poll()
         self.refresh_state()
@@ -1287,6 +1413,8 @@ class PetWindow(Gtk.ApplicationWindow):
 
     def summon(self, x, y):
         """Drop a flea at global logical coordinates (from hyprctl cursorpos)."""
+        if not self.overlay_mode:
+            return False
         monitors = self.get_display().get_monitors()
         for i in range(monitors.get_n_items()):
             monitor = monitors.get_item(i)

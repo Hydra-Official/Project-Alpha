@@ -12,14 +12,14 @@ STATES = ['idle', 'walking', 'dragging', 'working', 'waiting', 'done', 'error', 
 MIN_GAIT_SPEED, MAX_GAIT_SPEED = 0.1, 2.0
 HARNESSES = ['codex-cli', 'codex-desktop', 'claude', 'antigravity']
 TOOLBAR = {
-    'music': ('music', 'Music'),
+    'music': ('music', 'Music'), 'inbox': ('mail', 'Message inbox'), 'downloads': ('downloads', 'Downloads'),
     'notes': ('notes', 'Quick notes'), 'usage': ('usage', 'Usage remaining'),
     'terminal': ('terminal', 'Terminal'), 'cards': ('inbox', 'Task notifications'), 'chat': ('chat', 'Message'),
 }
 TERMINAL_DIMENSIONS = {'terminalWidth': (320, 1600, 640), 'terminalHeight': (180, 1000, 350)}
 DEFAULTS = {
     'pinPanels': False, **{key: limits[2] for key, limits in TERMINAL_DIMENSIONS.items()},
-    'toolbar': ['notes', 'usage', 'music', 'terminal', 'cards'],
+    'toolbar': ['notes', 'usage', 'music', 'inbox', 'downloads', 'terminal', 'cards'],
     'musicBar': 'music', 'preferredPlayer': '',
     'dance': True, 'animations': True, 'controls': False, 'hoverDelay': 750, 'completionMinutes': 10,
     'harness': 'codex-cli', 'usageBar': None, 'petScale': 1, 'movementSpeed': 700,
@@ -120,10 +120,15 @@ def normalize(value=None):
     toolbar = list(dict.fromkeys(k for k in buttons if isinstance(k, str) and k in TOOLBAR)) if isinstance(buttons, list) else []
     if 'dance' not in value and toolbar == ['notes', 'usage', 'terminal', 'cards']:
         toolbar = list(DEFAULTS['toolbar'])
+    folders = value.get('downloadFolders')
+    folders = folders if isinstance(folders, dict) else {}
     removed = value.get('removedPresets')
     removed = [pid for pid in removed if isinstance(pid, str) and pid not in seen] if isinstance(removed, list) else []
     return {
         'removedPresets': removed,
+        'downloadFolders': {key: path for key, path in folders.items() if key in ('telegram', 'torrent')
+                            and isinstance(path, str) and os.path.isabs(path) and '\x00' not in path},
+        'inboxConfigured': True, 'downloadsConfigured': True,
         'musicBar': value.get('musicBar') if value.get('musicBar') in ('music', 'usage', 'off') else 'music',
         'preferredPlayer': value.get('preferredPlayer', '') if isinstance(value.get('preferredPlayer'), str) else '',
         'dance': value.get('dance') is not False,
@@ -173,7 +178,15 @@ def delete_pet(value, pet_id):
 def load():
     try:
         with open(SETTINGS_FILE, encoding='utf-8') as handle:
-            loaded = normalize(json.load(handle))
+            raw = json.load(handle) or {}
+            loaded = normalize(raw)
+            order = loaded['toolbar']
+            if not raw.get('inboxConfigured') and 'music' in order and 'inbox' not in order:
+                order.insert(order.index('music') + 1, 'inbox')
+            if not raw.get('downloadsConfigured') and 'downloads' not in order:
+                anchor = next((key for key in ('inbox', 'music') if key in order), None)
+                if anchor:
+                    order.insert(order.index(anchor) + 1, 'downloads')
     except (OSError, ValueError):
         loaded = None
     presets = bundled_pets()

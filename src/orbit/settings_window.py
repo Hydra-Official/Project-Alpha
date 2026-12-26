@@ -1,6 +1,8 @@
 """Settings window: general preferences and pet customization (port of settings.html)."""
+import math
 import re
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 import uuid
 from pathlib import Path
 
@@ -9,9 +11,9 @@ import gi
 gi.require_version('Gdk', '4.0')
 gi.require_version('GdkPixbuf', '2.0')
 gi.require_version('Gtk', '4.0')
-from gi.repository import GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
-from . import settings as prefs  # noqa: E402
+from . import assets, settings as prefs  # noqa: E402
 from .host import WINDOWS  # noqa: E402
 from .music import player_name  # noqa: E402
 from .paths import STATE_DIR  # noqa: E402
@@ -209,6 +211,8 @@ class SettingsWindow(Gtk.Window):
             group.append(_row(label, scale))
         for key, label in (('animations', 'Play animations'), ('dance', 'Dance to music'),
                            ('controls', 'Always show controls')):
+            if key == 'dance' and 'music' in self.pet.unavailable_buttons:
+                continue
             switch = Gtk.Switch(active=self.settings[key])
             switch.connect('notify::active', lambda s, _p, k=key: self.changed(k, s.get_active(), True))
             group.append(_row(label, switch))
@@ -224,6 +228,8 @@ class SettingsWindow(Gtk.Window):
                 ('hoverDelay', 'Hover delay', [(400, 'Short'), (750, 'Medium'), (1200, 'Long')]),
                 ('completionMinutes', 'Keep recent tasks for', [(5, '5 minutes'), (10, '10 minutes'), (30, '30 minutes'), (60, '1 hour')]),
                 ('harness', 'Default agent', HARNESSES)):
+            if key in ('musicBar', 'preferredPlayer') and 'music' in self.pet.unavailable_buttons:
+                continue
             group.append(_row(label, _choice(options, self.settings[key], lambda v, k=key: self.changed(k, v, True))))
         flea = Gtk.Box(spacing=8)
         spins = [Gtk.SpinButton.new_with_range(1, 240, 1) for _ in range(2)]
@@ -232,7 +238,8 @@ class SettingsWindow(Gtk.Window):
             spin.connect('value-changed', lambda *_: self.changed('fleaMinutes', sorted(round(s.get_value()) for s in spins)))
         for item in (spins[0], _label('to'), spins[1], _label('min')):
             flea.append(item)
-        group.append(_row('Random flea interval', flea, 'Press Win + Y to drop a flea at your cursor.'))
+        hint = 'Press Win + Y to drop a flea at your cursor.' if self.pet.overlay_mode else None
+        group.append(_row('Random flea interval', flea, hint))
         return page
 
     def _toolbar(self):
@@ -245,6 +252,24 @@ class SettingsWindow(Gtk.Window):
         page.append(_label('Keep at least one button enabled. Usage shows only providers with recent limits.',
                            'muted', wrap=True))
         self._render_toolbar()
+        if 'downloads' not in self.pet.unavailable_buttons:
+            page.append(_label('Download folders', 'section-label'))
+            folders = _box(css_classes=['panel'])
+            page.append(folders)
+            self.download_labels = {}
+            for key, title in [('telegram', 'Telegram'), ('torrent', 'Torrent')]:
+                actions = Gtk.Box(spacing=6)
+                label = _label('', 'muted', max_width_chars=22, ellipsize=3)
+                self.download_labels[key] = label
+                actions.append(label)
+                actions.append(_button('Choose folder', lambda k=key: self._choose_download_folder(k)))
+                actions.append(_button('Reset', lambda k=key: self._download_folder(k, '')))
+                folders.append(_row(title, actions))
+                self._folder_label(key)
+            page.append(_label('Choose extra save locations. Reset keeps automatic detection. Turn off Downloads to stop monitoring.',
+                               'muted', wrap=True))
+        if not self.pet.overlay_mode:
+            return page
         title = Gtk.Box(spacing=8)
         title.append(_label('Terminal size', 'section-label', hexpand=True))
         title.append(_button('Reset size', self._reset_terminal_size, 'link-button'))
@@ -267,11 +292,42 @@ class SettingsWindow(Gtk.Window):
                            'Kitty fits the space above or below the toolbar.', 'muted'))
         return page
 
+    def _folder_label(self, key):
+        path = self.settings['downloadFolders'].get(key, 'Automatic')
+        self.download_labels[key].set_text(path)
+        self.download_labels[key].set_tooltip_text(path)
+
+    def _choose_download_folder(self, key):
+        def selected(dialog, result):
+            try:
+                path = dialog.select_folder_finish(result).get_path()
+            except GLib.Error:
+                return
+            if not path or Path(path).resolve() in (Path.home(), Path('/')) or Path(path).is_symlink():
+                Gtk.AlertDialog(message='Choose a dedicated local download folder.').show(self)
+                return
+            self._download_folder(key, path)
+
+        Gtk.FileDialog(title=f'Choose {key} download folder').select_folder(self, None, selected)
+
+    def _download_folder(self, key, path):
+        folders = dict(self.settings['downloadFolders'])
+        if path:
+            folders[key] = path
+        else:
+            folders.pop(key, None)
+        self.changed('downloadFolders', folders, True)
+        self._folder_label(key)
+
     def _reset_terminal_size(self):
         for key, scale in self.terminal_scales.items():
             scale.set_value(prefs.DEFAULTS[key])
 
     def _set_toolbar(self, keys):
+        # Keep desktop-specific preferences when editing in another mode.
+        for index, key in enumerate(self.settings['toolbar']):
+            if key in self.pet.unavailable_buttons and key not in keys:
+                keys.insert(index, key)
         self.changed('toolbar', keys, True)
         self._render_toolbar()
 
@@ -279,8 +335,9 @@ class SettingsWindow(Gtk.Window):
         for parent in (self.toolbar_preview, self.toolbar_rows):
             while child := parent.get_first_child():
                 parent.remove(child)
-        enabled = self.settings['toolbar']
-        order = enabled + [k for k in prefs.TOOLBAR if k not in enabled]
+        unavailable = self.pet.unavailable_buttons
+        enabled = [k for k in self.settings['toolbar'] if k not in unavailable] or ['notes']
+        order = enabled + [k for k in prefs.TOOLBAR if k not in enabled and k not in unavailable]
         for index, key in enumerate(order):
             icon, title = prefs.TOOLBAR[key]
             path = str(prefs.ROOT / f'assets/icons/ui/{icon}.svg')
@@ -304,14 +361,17 @@ class SettingsWindow(Gtk.Window):
             self.toolbar_rows.append(row)
 
     def _move_button(self, index, direction):
-        keys = self.settings['toolbar'].copy()
+        keys = [k for k in self.settings['toolbar'] if k not in self.pet.unavailable_buttons]
         target = index + direction
         keys[index], keys[target] = keys[target], keys[index]
         self._set_toolbar(keys)
 
     def _appearance(self):
         self.pet_mode = _choice([('custom', 'Robot'), ('sprite', 'Sprite pet')], self.settings['petMode'], self._mode)
-        page = self._page('Appearance', 'Choose a pet or personalize the built-in robot.', self.pet_mode)
+        actions = Gtk.Box(spacing=8)
+        actions.append(_button('Add assets', self._pick_assets))
+        actions.append(self.pet_mode)
+        page = self._page('Appearance', 'Choose a pet or personalize the built-in robot.', actions)
         self.portrait = SpriteView()
         self.portrait_label = _label('', ellipsize=3, max_width_chars=26)
         page.append(_stage(self.portrait, self.portrait_label))
@@ -706,6 +766,40 @@ class SettingsWindow(Gtk.Window):
             pet['facing'] = facing
         self.changed(immediate=True)
 
+    def _pick_assets(self):
+        images = Gtk.FileFilter(name='Images or one ZIP archive')
+        for suffix in (*assets.IMAGES, 'zip'):
+            images.add_suffix(suffix)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(images)
+        dialog = Gtk.FileDialog(title='Choose a sprite sheet, animation frames or a ZIP', filters=filters)
+        dialog.open_multiple(self, None, self._assets_chosen)
+
+    def _assets_chosen(self, dialog, result):
+        try:
+            files = dialog.open_multiple_finish(result)
+        except GLib.Error:
+            return
+        paths = [file.get_path() for file in files]
+        if not all(paths):
+            Gtk.AlertDialog(message='Choose files stored on this computer.').show(self)
+            return
+        AssetWindow(self, [Path(path) for path in paths]).present()
+
+    def _apply_asset(self, pet, name, state, sheet):
+        if pet is None:
+            pet = {'id': str(uuid.uuid4()), 'name': name, 'facing': sheet['facing'], 'spriteSheets': {}}
+            self.settings['spritePets'].append(pet)
+        else:
+            # A pending settings save may have normalized the list during the preview.
+            pet = next(p for p in self.settings['spritePets'] if p['id'] == pet['id'])
+        pet['spriteSheets'][state] = sheet
+        self.settings['activeSpritePet'] = pet['id']
+        self.pet_mode.set_selected(1)
+        self.state_buttons[state].set_active(True)
+        self._refresh_pets()
+        self.changed(immediate=True)
+
     def _pick_sheet(self, *_):
         if not self._selected_pet():
             self._add_pet()
@@ -745,3 +839,172 @@ class SettingsWindow(Gtk.Window):
                                       'fps': old.get('fps', 10), 'facing': old.get('facing') or pet.get('facing') or 'right'}
         self._render_animation()
         self.changed(immediate=True)
+
+
+class AssetWindow(Gtk.Window):
+    """Preview an import without touching the active pet until the user applies it."""
+
+    _decoder = ThreadPoolExecutor(max_workers=1, thread_name_prefix='asset-import')
+
+    def __init__(self, parent, paths):
+        super().__init__(title='Add assets', transient_for=parent, modal=True, destroy_with_parent=True,
+                         default_width=500, default_height=620, css_classes=['orbit-settings'])
+        self.owner, self.paths = parent, paths
+        self.pets = parent.settings['spritePets']
+        self.image = None
+        self.pending = None
+        self.last_frame = None
+        page = _box(10, css_classes=['page'])
+        self.set_child(Gtk.ScrolledWindow(child=page, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        self.picture = Gtk.Picture(height_request=142, can_shrink=True, css_classes=['stage'])
+        self.picture.add_tick_callback(self._tick)
+        page.append(self.picture)
+        self.status = _label('Reading assets…', 'muted', wrap=True, max_width_chars=54)
+        page.append(self.status)
+        self.folder = Gtk.DropDown(enable_search=True)
+        self.folder_row = _row('Animation folder', self.folder)
+        self.folder_row.set_visible(False)
+        page.append(self.folder_row)
+        self.target = Gtk.DropDown.new_from_strings(['New pet'] + [p['name'] for p in self.pets])
+        page.append(_row('Add to', self.target))
+        self.name = Gtk.Entry(max_length=60, text=paths[0].stem[:60])
+        self.name_row = _row('Pet name', self.name)
+        page.append(self.name_row)
+        self.state = Gtk.DropDown.new_from_strings([name for _, name in ANIMATIONS])
+        self.state_row = _row('Animation', self.state)
+        page.append(self.state_row)
+        self.count = Gtk.SpinButton.new_with_range(1, 256, 1)
+        self.columns = Gtk.SpinButton.new_with_range(1, 256, 1)
+        self.fps = Gtk.SpinButton.new_with_range(1, 60, 1)
+        self.fps.set_value(10)
+        self.facing = Gtk.DropDown.new_from_strings(['Right', 'Left'])
+        grid = Gtk.Box(spacing=12, homogeneous=True)
+        for label, widget in [('Frames', self.count), ('Columns', self.columns), ('FPS', self.fps), ('Faces', self.facing)]:
+            box = _box(4)
+            box.append(_label(label, 'muted'))
+            widget.update_property([Gtk.AccessibleProperty.LABEL], [label])
+            box.append(widget)
+            grid.append(box)
+        page.append(grid)
+        self.error = _label('', 'error', wrap=True, max_width_chars=50)
+        page.append(self.error)
+        buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        buttons.append(_button('Cancel', self.close))
+        self.apply = _button('Create pet', self._save)
+        buttons.append(self.apply)
+        page.append(buttons)
+        self.target.connect('notify::selected', self._target_changed)
+        self.state.connect('notify::selected', self._validate)
+        self.name.connect('changed', self._validate)
+        self.count.connect('value-changed', self._count_changed)
+        self.columns.connect('value-changed', self._validate)
+        self._target_changed()
+        self._read(lambda: assets.groups(paths), self._show_groups)
+
+    def _read(self, job, done):
+        # A large sequence may take several seconds to decode. Ignore stale results.
+        if self.pending:
+            self.pending.cancel()
+        self.image = self.last_frame = None
+        self.picture.set_paintable(None)
+        self.status.set_text('Reading assets…')
+        self._validate()
+
+        def finish(future):
+            if self.pending is future and self.get_visible():
+                self.pending = None
+                try:
+                    value = future.result()
+                except Exception as exc:
+                    self.status.set_text('Unable to import assets')
+                    self.error.set_text(str(exc) or 'Cannot read these files.')
+                else:
+                    done(value)
+            return False
+
+        self.pending = self._decoder.submit(job)
+        self.pending.add_done_callback(lambda future: GLib.idle_add(finish, future))
+
+    def _show_groups(self, groups):
+        self.groups = groups
+        names = list(groups)
+        self.folder.set_model(Gtk.StringList.new(names))
+        default = next((i for i, key in enumerate(names) if Path(key).name in ('idle', 'idle_still')), 0)
+        self.folder.set_selected(default)
+        self.folder_row.set_visible(len(names) > 1)
+        self.folder.connect('notify::selected', self._load_group)
+        self._load_group()
+
+    def _load_group(self, *_):
+        key = self.folder.get_selected_item().get_string()
+        frames = self.groups[key]
+        self.clip_name = (Path(frames[0]).stem if len(frames) == 1 or key in ('.', 'Selected images')
+                          else Path(key).name)[:48]
+        self._read(lambda: assets.load_sheet(self.paths, frames),
+                   lambda result: self._loaded(*result, len(frames)))
+
+    def _loaded(self, image, columns, count):
+        self.count.set_value(count)
+        self.columns.set_value(columns)
+        self.count.set_sensitive(count == 1)
+        self.columns.set_sensitive(count == 1)
+        self.image = image
+        size = f'{image.get_width()} × {image.get_height()} px'
+        self.status.set_text(f'{self.clip_name}  ·  {size}' + ('  ·  Set frames and columns for a sheet.' if count == 1 else ''))
+        self._validate()
+
+    def _count_changed(self, *_):
+        self.columns.set_value(self.count.get_value())
+        self._validate()
+
+    def _target_changed(self, *_):
+        index = self.target.get_selected()
+        self.pet = self.pets[index - 1] if index else None
+        self.name_row.set_visible(not index)
+        self.state_row.set_visible(bool(index))
+        self.state.set_selected(prefs.STATES.index(self.owner.state) if index else 0)
+        if self.pet:
+            self.facing.set_selected(int(self.pet['facing'] == 'left'))
+        self._validate()
+
+    def _validate(self, *_):
+        state, label = ANIMATIONS[self.state.get_selected()]
+        replacing = self.pet and state in self.pet['spriteSheets']
+        self.apply.set_label('Create pet' if not self.pet else ('Replace ' if replacing else 'Add ') + label)
+        count, cols = self.count.get_value_as_int(), self.columns.get_value_as_int()
+        message = ''
+        if not self.pet and len(self.pets) >= 64:
+            message = 'The pet list is full. Choose an existing pet or delete one first.'
+        elif not self.pet and not self.name.get_text().strip():
+            message = 'Enter a pet name.'
+        elif self.image and (cols > count or self.image.get_width() % cols
+                             or self.image.get_height() % math.ceil(count / cols)):
+            message = 'The frame grid must divide the sheet evenly.'
+        self.error.set_text(message)
+        self.apply.set_sensitive(self.image is not None and not message)
+        self.last_frame = None
+        if message:
+            self.picture.set_paintable(None)
+
+    def _tick(self, widget, clock):
+        if self.apply.get_sensitive():
+            count, cols = self.count.get_value_as_int(), self.columns.get_value_as_int()
+            index = clock.get_frame_time() * self.fps.get_value_as_int() // 1_000_000 % count
+            if index != self.last_frame:
+                self.last_frame = index
+                w, h = self.image.get_width() // cols, self.image.get_height() // math.ceil(count / cols)
+                frame = self.image.new_subpixbuf(index % cols * w, index // cols * h, w, h)
+                widget.set_paintable(Gdk.Texture.new_for_pixbuf(frame))
+        return True
+
+    def _save(self):
+        try:
+            sheet = assets.save_sheet(self.image, self.clip_name, self.count.get_value_as_int(),
+                                      self.columns.get_value_as_int(), self.fps.get_value_as_int(),
+                                      'left' if self.facing.get_selected() else 'right')
+        except (OSError, GLib.Error) as exc:
+            self.error.set_text(str(exc))
+            return
+        state = ANIMATIONS[self.state.get_selected()][0]
+        self.owner._apply_asset(self.pet, self.name.get_text().strip(), state, sheet)
+        self.close()

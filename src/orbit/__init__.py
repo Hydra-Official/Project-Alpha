@@ -1,1 +1,1 @@
-"""Orbit: GTK4 + gtk4-layer-shell desktop companion for Hyprland."""
+"""Orbit GTK desktop companion for Linux and macOS."""

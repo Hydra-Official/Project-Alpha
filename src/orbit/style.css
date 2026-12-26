@@ -1,5 +1,4 @@
 /* Loaded above the user's GTK theme. */
-window.orbit { --toolbar-bg: #242022; }
 window.orbit, window.orbit > * { background: none; box-shadow: none; }
 window.orbit * { font-family: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif; color: #e1eeeb; font-size: 13px; }
 window.orbit button { background: none; border: none; box-shadow: none; outline: none; min-height: 0; min-width: 0; padding: 0; margin: 0; text-shadow: none; -gtk-icon-shadow: none; }
@@ -15,7 +14,7 @@ window.orbit button.panel-pin image { -gtk-icon-size: 14px; opacity: .55; }
 window.orbit button.panel-pin:hover image, window.orbit button.panel-pin:checked image,
 window.orbit button.panel-pin:focus-visible image { opacity: 1; }
 window.orbit button.panel-pin:focus-visible { outline: 1px solid #a4dfc6; }
-window.orbit .badge { background: #54b879; color: #fff; font-size: 9px; font-weight: 700; border: 2px solid var(--toolbar-bg); border-radius: 10px; min-width: 13px; min-height: 13px; padding: 0 2px; }
+window.orbit .badge { background: #54b879; color: #fff; font-size: 9px; font-weight: 700; border: 2px solid #242022; border-radius: 10px; min-width: 13px; min-height: 13px; padding: 0 2px; }
 
 /* Task cards. */
 window.orbit .panel { padding: 0 12px; }
@@ -57,10 +56,10 @@ window.orbit .card.under-agy-agy { box-shadow: 0 13px 0 -6px alpha(#286b40, .8),
 window.orbit .empty { background: #252525; border-radius: 22px; padding: 18px; color: #ddd; font-size: 12px; }
 
 /* The toolbar surface is painted with Cairo, using this foreground color. */
-window.orbit .toolbar-surface { color: var(--toolbar-bg); }
+window.orbit .toolbar-surface { color: #242022; }
 window.orbit .toolbar button.active { background: #ffffff19; }
 window.orbit .usage-panel, window.orbit .notes-panel {
-  background: var(--toolbar-bg); border-radius: 12px; border: 1px solid #ffffff12; padding: 11px 15px 13px;
+  background: #242022; border-radius: 12px; border: 1px solid #ffffff12; padding: 11px 15px 13px;
 }
 window.orbit label.panel-title { color: #faf8f9; font-size: 15px; font-weight: 650; }
 window.orbit .panel-header { min-height: 26px; }
@@ -83,11 +82,13 @@ window.orbit .usage-card progressbar, window.orbit .usage-card trough, window.or
   min-height: 4px; min-width: 0; padding: 0; border: none; box-shadow: none; border-radius: 4px;
 }
 window.orbit .usage-card trough { background: #ffffff1c; }
-window.orbit .usage-card.codex { --quota-color: #ffffff; }
-window.orbit .usage-card.claude { --quota-color: #ff9b56; }
-window.orbit .usage-card.antigravity { --quota-color: #8bdba4; }
-window.orbit .usage-card .usage-heading { color: var(--quota-color); }
-window.orbit .usage-card progress { margin: 0; background: var(--quota-color); }
+window.orbit .usage-card.codex .usage-heading { color: #ffffff; }
+window.orbit .usage-card.codex progress { background: #ffffff; }
+window.orbit .usage-card.claude .usage-heading { color: #ff9b56; }
+window.orbit .usage-card.claude progress { background: #ff9b56; }
+window.orbit .usage-card.antigravity .usage-heading { color: #8bdba4; }
+window.orbit .usage-card.antigravity progress { background: #8bdba4; }
+window.orbit .usage-card progress { margin: 0; }
 window.orbit .usage-eye { min-height: 20px; border-radius: 6px; }
 window.orbit .usage-eye image { -gtk-icon-size: 16px; margin: 0 5px; }
 window.orbit .usage-refresh:hover, window.orbit .usage-eye:hover, window.orbit .usage-eye:focus-visible { background: #ffffff19; }
@@ -191,3 +192,36 @@ window.orbit scale.seek-bar highlight { background: #a4dfc6; }
 window.orbit scale.seek-bar slider {
   opacity: 0; min-width: 0; min-height: 0; margin: 0; padding: 0; border: none;
 }
+
+/* Desktop message inbox */
+window.orbit .messages { background: #242022; padding: 12px; border-radius: 22px; }
+window.orbit .messages .heading { font-size: 17px; font-weight: 700; margin-left: 6px; }
+window.orbit .messages button { padding: 6px 8px; border-radius: 12px; }
+window.orbit .messages button:hover { background: #ffffff12; }
+window.orbit .messages button:disabled { opacity: .4; }
+window.orbit .messages .sources { margin: 8px 0; background: #161516; border-radius: 14px; }
+window.orbit .messages .sources label { font-size: 11px; font-weight: 600; }
+window.orbit .messages .sources button:checked { background: #a4dfc6; }
+window.orbit .messages .sources button:checked label { color: #192a24; }
+window.orbit .messages .quiet { color: #c1bcbf; margin: 18px 8px; font-size: 12px; }
+window.orbit .messages button.message { padding: 10px; margin-top: 4px; background: #ffffff08; }
+window.orbit .messages button.message:hover { background: #ffffff16; }
+window.orbit .messages .service { color: #a4dfc6; font-size: 11px; }
+window.orbit .messages .subject { margin: 3px 0; font-weight: 600; }
+window.orbit .messages .preview { color: #d1cdd0; font-size: 12px; }
+
+window.orbit.windowed { background: #14171f; }
+window.orbit.windowed > headerbar { background: #202531; padding: 6px 12px; }
+window.orbit.windowed headerbar button { padding: 6px 12px; border-radius: 8px; }
+window.orbit.windowed headerbar button:hover { background: #384156; }
+
+window.orbit .downloads { background: #242022; padding: 12px; border-radius: 20px; }
+window.orbit .downloads .heading { font-size: 16px; font-weight: 700; }
+window.orbit .downloads button { padding: 5px 8px; border-radius: 10px; color: #a4dfc6; }
+window.orbit .downloads button:hover { background: #ffffff12; }
+window.orbit .downloads button:disabled { opacity: .4; }
+window.orbit .downloads .transfer { background: #ffffff0a; padding: 9px; border-radius: 12px; }
+window.orbit .downloads .detail { color: #c1bcbf; font-size: 12px; }
+window.orbit .downloads progressbar trough { background: #ffffff1c; min-height: 4px; border-radius: 4px; }
+window.orbit .downloads progressbar progress { background: #a4dfc6; min-height: 4px; border-radius: 4px; }
+window.orbit .download-notice { background: #242022; color: #a4dfc6; border-radius: 12px; padding: 8px 12px; }
