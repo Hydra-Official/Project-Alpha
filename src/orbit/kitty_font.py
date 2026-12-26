@@ -5,7 +5,8 @@ from pathlib import Path
 from kitty.config import atomic_save
 from kitty.fast_data_types import get_options, os_window_font_size
 
-FONT_FILE = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'agent-pet/terminal-font-size'
+# An empty XDG_STATE_HOME counts as unset, as in host.state_home, so the file never lands in Kitty's working folder.
+FONT_FILE = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state') / 'agent-pet/terminal-font-size'
 _last_size = None
 
 

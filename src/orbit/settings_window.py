@@ -1,5 +1,6 @@
 """Settings window: general preferences and pet customization (port of settings.html)."""
 import math
+import re
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 import uuid
@@ -13,6 +14,7 @@ gi.require_version('Gtk', '4.0')
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 from . import assets, settings as prefs  # noqa: E402
+from .host import WINDOWS  # noqa: E402
 from .music import player_name  # noqa: E402
 from .paths import STATE_DIR  # noqa: E402
 from .sprite import SpriteView, gait_speed  # noqa: E402
@@ -70,14 +72,33 @@ def _stage(view, caption):
     return stage
 
 
+def _stylesheet(factor):
+    """settings.css with its px values scaled like style.css. A string has no folder, so url() paths become absolute."""
+    text = Path(__file__).with_name('settings.css').read_text(encoding='utf-8')
+    text = re.sub(r'(-?\d+(?:\.\d+)?)px', lambda m: '%gpx' % round(float(m[1]) * factor, 2), text)
+    return text.replace('url("../../', f'url("{prefs.ROOT.as_uri()}/')
+
+
+def _ui_scale():
+    # GTK scales Windows by whole numbers (1 at 125 %), so match the factor app.py gave the pet. Linux stays unscaled.
+    if not WINDOWS:
+        return 1
+    from .window import UI
+    return UI
+
+
 class SettingsWindow(Gtk.Window):
     _css = None
 
     def __init__(self, pet):
-        super().__init__(title='Orbit Settings', default_width=854, default_height=732)
+        scale = _ui_scale()
+        super().__init__(title='Orbit Settings', default_width=round(854 * scale), default_height=round(732 * scale))
         if SettingsWindow._css is None:
             css = Gtk.CssProvider()
-            css.load_from_path(str(Path(__file__).with_name('settings.css')))
+            if WINDOWS:
+                css.load_from_string(_stylesheet(scale))
+            else:
+                css.load_from_path(str(Path(__file__).with_name('settings.css')))
             Gtk.StyleContext.add_provider_for_display(self.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
             SettingsWindow._css = css
         self.add_css_class('orbit-settings')
@@ -226,26 +247,27 @@ class SettingsWindow(Gtk.Window):
                           _button('Restore defaults', lambda: self._set_toolbar(list(prefs.DEFAULTS['toolbar']))))
         self.toolbar_preview = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=['toolbar-preview'])
         page.append(self.toolbar_preview)
-        self.toolbar_rows = _box(css_classes=['panel'])
+        self.toolbar_rows = _box(css_classes=['panel', 'toolbar-rows'])
         page.append(self.toolbar_rows)
         page.append(_label('Keep at least one button enabled. Usage shows only providers with recent limits.',
                            'muted', wrap=True))
         self._render_toolbar()
-        page.append(_label('Download folders', 'section-label'))
-        folders = _box(css_classes=['panel'])
-        page.append(folders)
-        self.download_labels = {}
-        for key, title in [('telegram', 'Telegram'), ('torrent', 'Torrent')]:
-            actions = Gtk.Box(spacing=6)
-            label = _label('', 'muted', max_width_chars=22, ellipsize=3)
-            self.download_labels[key] = label
-            actions.append(label)
-            actions.append(_button('Choose folder', lambda k=key: self._choose_download_folder(k)))
-            actions.append(_button('Reset', lambda k=key: self._download_folder(k, '')))
-            folders.append(_row(title, actions))
-            self._folder_label(key)
-        page.append(_label('Choose extra save locations. Reset keeps automatic detection. Turn off Downloads to stop monitoring.',
-                           'muted', wrap=True))
+        if 'downloads' not in self.pet.unavailable_buttons:
+            page.append(_label('Download folders', 'section-label'))
+            folders = _box(css_classes=['panel'])
+            page.append(folders)
+            self.download_labels = {}
+            for key, title in [('telegram', 'Telegram'), ('torrent', 'Torrent')]:
+                actions = Gtk.Box(spacing=6)
+                label = _label('', 'muted', max_width_chars=22, ellipsize=3)
+                self.download_labels[key] = label
+                actions.append(label)
+                actions.append(_button('Choose folder', lambda k=key: self._choose_download_folder(k)))
+                actions.append(_button('Reset', lambda k=key: self._download_folder(k, '')))
+                folders.append(_row(title, actions))
+                self._folder_label(key)
+            page.append(_label('Choose extra save locations. Reset keeps automatic detection. Turn off Downloads to stop monitoring.',
+                               'muted', wrap=True))
         if not self.pet.overlay_mode:
             return page
         title = Gtk.Box(spacing=8)
@@ -266,7 +288,8 @@ class SettingsWindow(Gtk.Window):
             sizes.append(_row(label, scale))
             self.terminal_scales[key] = scale
         page.append(sizes)
-        page.append(_label('Kitty fits the space above or below the toolbar.', 'muted'))
+        page.append(_label('Windows Terminal opens at this size next to the toolbar.' if WINDOWS else
+                           'Kitty fits the space above or below the toolbar.', 'muted'))
         return page
 
     def _folder_label(self, key):

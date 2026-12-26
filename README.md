@@ -1,8 +1,31 @@
 # Orbit · Project-Alpha
 
-Orbit is a GTK 4 desktop companion for Linux and macOS. Pick Hornet, the Knight, Beatrice or the built-in robot, or import your own sprite animations. The pet reflects activity from Claude Code, Codex CLI, Codex Desktop and AGY CLI. Click it for notes, usage meters, messages and task cards.
+**Orbit** is a native GTK 4 desktop companion for coding agents on Linux, macOS and Windows. Pick Hornet, the Knight, Beatrice or the built-in robot, or import your own sprite animations. The pet reflects activity from Claude Code, Codex CLI, Codex Desktop and AGY CLI. Click it for notes, usage meters, messages and task cards.
 
 ![Orbit’s Animations tab showing the Knight sprint preview and speed controls for four running clips](docs/screenshots/orbit-animations.png)
+
+## Screenshots
+
+<p align="center">
+  <a href="docs/screenshots/tasks.png"><img src="docs/screenshots/tasks.png" width="32%" alt="Hornet checking a map above three agent tasks marked Working, Waiting and Done"></a>
+  <a href="docs/screenshots/notes.png"><img src="docs/screenshots/notes.png" width="32%" alt="Hornet above a release checklist in Quick Notes Markdown preview"></a>
+  <a href="docs/screenshots/usage.png"><img src="docs/screenshots/usage.png" width="32%" alt="Hornet playing the Needolin above remaining limits and reset times for Codex, Claude and Antigravity"></a>
+</p>
+
+The tasks, notes and usage limits are examples. Select a screenshot to enlarge it.
+
+<details>
+<summary>Hornet animations and toolbar settings</summary>
+
+Choose which clips can play and set a separate speed for each running animation.
+
+![Hornet sprint preview with separate speed sliders for Sprint, Quick run and Measured stride](docs/screenshots/animations.png)
+
+Reorder the toolbar buttons, choose which ones appear and resize the docked Kitty terminal.
+
+![Toolbar button order, visibility switches and terminal width and height controls](docs/screenshots/toolbar.png)
+
+</details>
 
 ## Install
 
@@ -103,6 +126,34 @@ The **Usage** button stays on the toolbar while enabled. If a refresh fails, Orb
 
 Set `ORBIT_CODEX_DESKTOP` to your Desktop executable path if it is neither `codex-desktop` nor `chatgpt`. Make sure the selected CLI tools and environment variables are available to the desktop login session. The Desktop bridge is experimental and version dependent.
 
+### Windows
+
+Orbit also runs on Windows 10 and 11 with GTK 4 from [MSYS2](https://www.msys2.org/). Install MSYS2, open the **MSYS2 UCRT64** shell and run:
+
+```sh
+pacman -S --needed git mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-python-gobject mingw-w64-ucrt-x86_64-python-cairo mingw-w64-ucrt-x86_64-python-markdown-it-py mingw-w64-ucrt-x86_64-librsvg mingw-w64-ucrt-x86_64-webp-pixbuf-loader
+git clone https://github.com/Hydra-Official/Project-Alpha.git
+cd Project-Alpha
+python install.py
+```
+
+The installer copies Orbit to `%LOCALAPPDATA%\Orbit\app`, adds **Orbit** to the Start menu and the Startup folder, and launches it. Open **Orbit** from the Start menu to launch it or toggle its visibility. The `--check`, `--no-autostart`, `--autostart`, `--no-start` and `--hooks` options work as on Linux. `--config` is Linux only.
+
+Run the installer with MSYS2's Python. Other Windows Python builds can't load the GTK packages, so the installer stops and shows the `pacman` command to run. It asks Windows where the Start menu and Startup folders are, so redirected folders work.
+
+Windows 11 puts new tray icons in the overflow menu behind the **^** arrow next to the clock. To keep Orbit's icon on the taskbar, drag it out of that menu, or turn it on under **Settings → Personalization → Taskbar → Other system tray icons**, where it's listed as **Python**.
+
+To update, quit Orbit from its tray icon, then run `git pull --ff-only` and `python install.py` in the checkout. To uninstall, quit Orbit and run `python uninstall.py`. The installer won't replace or remove a running copy. Uninstalling keeps everything in `%LOCALAPPDATA%\Orbit\state`.
+
+Some features work differently on Windows:
+
+- **Terminal** opens Windows Terminal in its own window next to the toolbar, or PowerShell if Windows Terminal is missing. Later clicks add a tab to that window, wherever you moved it. Docking the terminal under the toolbar needs Kitty and only works on Linux.
+- **Music** controls apps that appear in the Windows media controls. It uses a Windows PowerShell helper, which some work PCs block. The panel then shows **Media controls stopped**.
+- **Win + Y** drops a flea at the cursor. If Windows has reserved that shortcut, Orbit uses **Ctrl + Alt + Y** instead and notes which one it got in `orbit.log`.
+- Codex CLI conversations reopen in a new terminal window. Sending messages to Codex Desktop isn't supported on Windows yet.
+- **Message inbox** and **Downloads** aren't available on Windows yet, so Orbit hides their buttons.
+- Settings, notes and hook events are stored in `%LOCALAPPDATA%\Orbit\state\agent-pet`. Errors are written to `orbit.log` in the same folder.
+
 ## Use
 
 In windowed mode, click **Settings** in the title bar or right-click the pet. Drag the pet inside the window and use the title bar to move the window. Closing the main window quits Orbit.
@@ -177,7 +228,7 @@ The built-in robot needs no assets. Beatrice uses the upstream MIT license. Team
 
 ## Data and privacy
 
-Quick notes, settings, uploaded sprites and hook events stay in `$XDG_STATE_HOME/agent-pet` (default `~/.local/state/agent-pet`). Orbit reads local agent metadata and session logs. Hooks retain task labels and short prompt snippets, which can contain private information. Quota and message operations invoke your authenticated local agent tools; those tools may contact their services. Orbit exposes no remote server.
+Quick notes, settings, uploaded sprites and hook events stay in `$XDG_STATE_HOME/agent-pet` (default `~/.local/state/agent-pet`, or `%LOCALAPPDATA%\Orbit\state\agent-pet` on Windows). Orbit reads local agent metadata and session logs. Hooks retain task labels and short prompt snippets, which can contain private information. Quota and message operations invoke your authenticated local agent tools; those tools may contact their services. Orbit exposes no remote server.
 
 Orbit stores the notebook in `quick-notes.json` in that directory. Older notes keep their previous display names when upgraded. Their contents are preserved. On first use, Orbit imports the old `quick-notes.txt` scratchpad and leaves the original file as a backup. Once a notebook has been saved, the backup is ignored even if you delete every note. Preview renders Markdown locally. HTML stays literal and links display their destination.
 
@@ -196,7 +247,7 @@ python3 tests/ui/notes_gtk.py  # needs a GTK display
 python3 tests/ui/usage_gtk.py  # needs a GTK display
 ```
 
-The installer tests use temporary homes, a simulated Hyprland compositor and a macOS bundle fixture. The graphics tests need a desktop session. See [Contributing](CONTRIBUTING.md) for additional checks.
+The installer tests use temporary homes, a simulated Hyprland compositor and a macOS bundle fixture. The graphics tests need a desktop session. The Windows version is new and still needs testing on real Windows systems. See [Contributing](CONTRIBUTING.md) for additional checks.
 
 ## Repository layout
 

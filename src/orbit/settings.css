@@ -1,5 +1,5 @@
 window.orbit-settings, .orbit-settings headerbar {
-  color: #f2f4f7; background: #14171f; font-family: "Inter", "Noto Sans", sans-serif;
+  color: #f2f4f7; background: #14171f; font-family: "Inter", "Noto Sans", "Segoe UI Variable Text", "Segoe UI", sans-serif;
   font-size: 14px;
 }
 .orbit-settings headerbar { padding: 6px 12px; border-bottom: 1px solid #2b303d; box-shadow: none; }
@@ -48,15 +48,58 @@ window.orbit-settings, .orbit-settings headerbar {
 .orbit-settings .play { padding: 2px 9px; min-width: 20px; }
 .orbit-settings .clip-row checkbutton { color: #e7ebf3; padding: 4px 0; }
 .orbit-settings check { margin-right: 10px; background: #141923; border: 1px solid #656c7d; border-radius: 5px; min-width: 17px; min-height: 17px; }
+.orbit-settings scale trough, .orbit-settings switch { background: #48536b; border-color: #48536b; }
+.orbit-settings scale slider, .orbit-settings switch slider { background: #eef5fa; border-color: #384156; }
+.orbit-settings switch:checked slider { background: #17362f; border-color: #17362f; }
 .orbit-settings check:checked, .orbit-settings switch:checked, .orbit-settings scale highlight { background: #9be3ce; color: #142925; border-color: #9be3ce; }
 .orbit-settings scale value { color: #a6e6d3; min-width: 68px; font-size: 13px; }
 .orbit-settings .advanced { padding: 11px 18px; color: #b5bfd1; font-size: 13px; }
 .orbit-settings .advanced .setting-row { padding: 8px 0; }
 .orbit-settings .error { color: #ff9a9a; font-size: 12px; }
-.orbit-settings dropdown popover contents { background: #252b39; color: #f2f4f7; }
+
+/* Popups opened from Settings: dropdown lists, text field menus and the emoji chooser. */
+.orbit-settings popover.background > contents { background: #252b39; color: #f2f4f7; border-color: #394152; }
+.orbit-settings popover.background > arrow { background: #252b39; border-color: #394152; }
+.orbit-settings popover listview { background: none; color: #f2f4f7; }
+.orbit-settings popover listview > row { color: #f2f4f7; border-radius: 8px; outline-color: #9be3ce99; box-shadow: none; }
+.orbit-settings popover listview > row:hover { background: #384156; }
+.orbit-settings popover listview > row:selected { background: #26433f; color: #a1edd6; }
+.orbit-settings popover listview > row:selected label, .orbit-settings popover listview > row:selected image { color: #a1edd6; }
+.orbit-settings popover scrollbar { background-color: transparent; border-color: transparent; }
+.orbit-settings popover scrollbar slider { background-color: #5c667c; }
+.orbit-settings popover scrollbar slider:hover, .orbit-settings popover scrollbar slider:active { background-color: #7a849a; }
+.orbit-settings popover separator { background: #394152; }
+.orbit-settings popover.menu modelbutton { color: #f2f4f7; border-radius: 8px; }
+.orbit-settings popover.menu modelbutton:hover, .orbit-settings popover.menu modelbutton:selected { background: #384156; color: #f2f4f7; }
+.orbit-settings popover.menu modelbutton:disabled label { color: #6f7889; }
+.orbit-settings popover.menu accelerator { color: #a5afc2; }
+.orbit-settings .emoji-searchbar, .orbit-settings .emoji-toolbar { border-color: #394152; }
+.orbit-settings popover.emoji-picker scrolledwindow.view { background: none; color: #f2f4f7; }
+.orbit-settings popover.emoji-picker emoji:hover, .orbit-settings popover.emoji-picker emoji:focus { background: #384156; }
+.orbit-settings button.emoji-section { background: none; border-color: transparent; }
+.orbit-settings button.emoji-section:hover { background: #384156; }
+.orbit-settings button.emoji-section:checked { background: #26433f; color: #a1edd6; }
+
+/* Settings also opens the Delete pet and color dialogs. They are separate windows, so match them by type:
+   nothing else in Orbit opens a message or color chooser dialog. */
+window.dialog.message, window.dialog.colorchooser {
+  color: #f2f4f7; background: #14171f; font-family: "Inter", "Noto Sans", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+}
+window.dialog.message headerbar, window.dialog.colorchooser headerbar { color: #f2f4f7; background: #14171f; border-color: #2b303d; box-shadow: none; }
+window.dialog.message button, window.dialog.colorchooser button {
+  background: #2b3140; border-color: #394152; color: #f0f3fa; box-shadow: none; text-shadow: none;
+}
+window.dialog.message button:hover, window.dialog.colorchooser button:hover { background: #384156; }
+window.dialog.message windowcontrols button, window.dialog.colorchooser windowcontrols button { background: none; border-color: transparent; }
+window.dialog.colorchooser button.suggested-action { background: #9be3ce; border-color: #9be3ce; color: #142925; }
+window.dialog.colorchooser button.suggested-action:hover { background: #b4ecdc; }
+window.dialog.colorchooser entry { background: #2b3140; border-color: #394152; color: #f0f3fa; }
+window.dialog.colorchooser entry selection { background: #3d6b62; color: #f2f4f7; }
+window.dialog.colorchooser colorswatch#add-color-button > overlay { background: #2b3140; border-color: #394152; color: #f0f3fa; box-shadow: none; }
+window.dialog.colorchooser colorswatch#add-color-button:hover > overlay { background: #384156; }
 
 .orbit-settings .toolbar-preview { background: #242022; border-radius: 12px; padding: 10px 6px; }
 .orbit-settings .toolbar-preview image { min-width: 40px; -gtk-icon-size: 19px; }
 .orbit-settings .setting-row > image { -gtk-icon-size: 19px; }
 .orbit-settings .setting-row switch image { font-size: 12px; }
-.orbit-settings .terminal-size .setting-row { padding: 6px 18px; }
+.orbit-settings .toolbar-rows .setting-row, .orbit-settings .terminal-size .setting-row { padding: 6px 18px; }

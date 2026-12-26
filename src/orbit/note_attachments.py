@@ -2,9 +2,22 @@
 import threading
 from pathlib import Path
 
-from gi.repository import Gdk, Gio, GLib, Gtk
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 
+from .host import WINDOWS
 from .note_images import import_image
+
+
+def image_filter():
+    images = Gtk.FileFilter()
+    images.set_name('Images')
+    images.add_mime_type('image/*')
+    if WINDOWS:
+        # Windows has no MIME database: 'image/*' matches no file in GTK's chooser and every file in the native one.
+        for info in GdkPixbuf.Pixbuf.get_formats():
+            for suffix in info.get_extensions():
+                images.add_suffix(suffix)
+    return images
 
 
 class NoteAttachments:
@@ -92,11 +105,8 @@ class NoteAttachments:
             return
         target = self._target()
         dialog = Gtk.FileDialog(title='Add images')
-        images = Gtk.FileFilter()
-        images.set_name('Images')
-        images.add_mime_type('image/*')
         filters = Gio.ListStore.new(Gtk.FileFilter)
-        filters.append(images)
+        filters.append(image_filter())
         dialog.set_filters(filters)
 
         def selected(picker, result):

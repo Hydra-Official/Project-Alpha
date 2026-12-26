@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'src'))
 os.environ['XDG_STATE_HOME'] = tempfile.mkdtemp()
 
-from orbit import settings, sprite, terminal  # noqa: E402
+from orbit import settings, sprite  # noqa: E402
 from orbit.desktop_ipc import desktop_url  # noqa: E402
 from orbit.inbox import preview as inbox_preview  # noqa: E402
 from orbit.music import progress  # noqa: E402
@@ -20,10 +20,14 @@ from orbit.note_store import new_note, read_book  # noqa: E402
 from orbit.notifications import NotificationFeed, task_key  # noqa: E402
 from orbit.sprite import ClipPlayer, DragDirection, _frames, pet_state, travel_duration  # noqa: E402
 from orbit.store import Store, codex_event  # noqa: E402
-from orbit.terminal import PANEL, _updates, dock_geometry, kitty_command  # noqa: E402
 from orbit.usage import available_usage, normalize_agy, normalize_claude, normalize_codex, recent_usage  # noqa: E402
 
 NOW = 1_800_000_000_000
+# The Kitty dock needs fcntl and Wayland; Windows opens Windows Terminal instead.
+KITTY = sys.platform != 'win32'
+if KITTY:
+    from orbit import terminal
+    from orbit.terminal import PANEL, _updates, dock_geometry, kitty_command
 
 
 class FleaTest(unittest.TestCase):
@@ -181,6 +185,7 @@ class UsageTest(unittest.TestCase):
         self.assertEqual(claude['windows'][0], {'label': 'Session', 'remaining': 88, 'reset': 1798761600000})
 
 
+@unittest.skipUnless(KITTY, 'the Kitty dock is Linux only')
 class TerminalFontTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -238,6 +243,7 @@ class TerminalFontTest(unittest.TestCase):
                 self.boss.change_font_size.assert_not_called()
 
 
+@unittest.skipUnless(KITTY, 'the Kitty dock is Linux only')
 class TerminalTest(unittest.TestCase):
     def test_late_kitty_socket_retries_latest_drag_position_without_reopening(self):
         monitor = dict(name='test', x=0, y=0, width=1200, height=900, scale=1)
@@ -560,6 +566,19 @@ class MotionTest(unittest.TestCase):
             self.assertEqual(player.frame(10, once=True), played[-1])
             player.start({'sheet': 'idle', 'clips': {'rest': [0]}})
         self.assertEqual(sorted(played), [0, 1, 2])
+
+    def test_sheets_redraw_only_when_their_frame_changes(self):
+        view = mock.Mock(started=0, once=False, on_finished=None, loaded=([None] * 4,), config={'fps': 8},
+                         dancing=False, drawn=None)
+        times = [0, .05, .1, .13, .2, .26]
+        with mock.patch.object(sprite.time, 'monotonic', side_effect=times):
+            for _ in times[:5]:
+                self.assertTrue(sprite.SpriteView._advance(view))
+            self.assertEqual(view.queue_draw.call_count, 2)  # frames 0 and 1 at 8 fps
+            # The dance moves every frame.
+            view.dancing = True
+            sprite.SpriteView._advance(view)
+        self.assertEqual(view.queue_draw.call_count, 3)
 
     def test_drag_direction_needs_a_confirmed_turn(self):
         direction = DragDirection(0, 1)

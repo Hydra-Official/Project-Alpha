@@ -27,6 +27,7 @@ def has_layer_shell():
 overlay_test = unittest.skipUnless(has_layer_shell(), 'requires GTK4 Layer Shell')
 
 
+@unittest.skipIf(sys.platform == 'win32', 'runs the Hyprland installer with POSIX shell stubs')
 class InstallTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix='orbit user ')

@@ -1,4 +1,10 @@
-"""Orbit companion in a regular GTK window or a Hyprland layer surface."""
+"""Orbit companion in a regular GTK window or a transparent overlay.
+
+On Hyprland the overlay is a gtk4-layer-shell surface covering a monitor. On Windows,
+overlay_windows provides a topmost window over the work area. Only the visible controls
+accept input; the rest of the overlay has an empty input region, so clicks fall through
+to the windows underneath.
+"""
 import json
 import os
 import math
@@ -11,12 +17,17 @@ import time
 import cairo
 import gi
 
+from .host import WINDOWS
+
 gi.require_version('Gdk', '4.0')
 gi.require_version('Gtk', '4.0')
 gi.require_version('Gsk', '4.0')
 gi.require_version('GdkPixbuf', '2.0')
 gi.require_version('Graphene', '1.0')
 from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk, Pango  # noqa: E402
+
+if WINDOWS:
+    from .overlay_windows import Overlay, inside, monitor_key  # noqa: E402
 
 from . import settings as prefs  # noqa: E402
 from .activity import Activity  # noqa: E402
@@ -33,7 +44,7 @@ from .usage import agy_usage, available_usage, claude_usage, codex_usage, recent
 from .usage_panel import USAGE_COLORS, UsagePanel  # noqa: E402
 
 LayerShell = None
-if os.environ.get('ORBIT_MODE') == 'hyprland':
+if not WINDOWS and os.environ.get('ORBIT_MODE') == 'hyprland':
     gi.require_version('Gtk4LayerShell', '1.0')
     from gi.repository import Gtk4LayerShell as LayerShell
 
@@ -44,6 +55,8 @@ BASE = {'PANEL_W': 358, 'PANEL_H': 430, 'TOOLBAR_W': 132, 'TOOLBAR_H': 40, 'GAP'
 PANEL_W, PANEL_H, TOOLBAR_W, TOOLBAR_H, GAP = 358, 430, 132, 40, 8
 ICONS = ROOT / 'assets/icons/ui'
 MINI_W, MINI_H = 32, 6
+TERMINAL_ERROR = ('Windows Terminal and PowerShell could not open.' if WINDOWS else
+                  'Kitty could not open. Check that kitty and kitten are installed.')
 EASE = lambda t: 1 - (1 - t) ** 3  # noqa: E731  close to cubic-bezier(.22,.75,.25,1)
 EASE_IN_OUT = lambda t: (1 - math.cos(math.pi * t)) / 2  # noqa: E731  sine in-out
 
@@ -90,6 +103,10 @@ def _card_css(task):
     return {'claude': 'claude', 'antigravity': 'agy', 'codex-desktop': 'codex-desktop'}.get(task['provider'], 'codex-cli')
 
 
+def _monitor_key(monitor):
+    return monitor_key(monitor) if WINDOWS else monitor.get_connector()
+
+
 class PetWindow(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title='Orbit Agent Pet')
@@ -107,8 +124,13 @@ class PetWindow(Gtk.ApplicationWindow):
         self.last_completion, self.celebrating = None, False
         self.selected_thread, self.threads = '', []
 
-        self.overlay_mode = bool(LayerShell and LayerShell.is_supported())
-        if self.overlay_mode:
+        # Windows always has its overlay. Elsewhere the layer surface needs Hyprland mode and layer-shell support.
+        self.overlay_mode = WINDOWS or bool(LayerShell and LayerShell.is_supported())
+        if WINDOWS:
+            self.overlay = Overlay(self, self.layout)
+            # Alt+F4 reaches the overlay while a panel has focus. Hide the pet as the menu's Hide does.
+            self.connect('close-request', lambda *_: self.get_application().activate_action('hide', None) or True)
+        elif self.overlay_mode:
             LayerShell.init_for_window(self)
             LayerShell.set_namespace(self, 'orbit')
             LayerShell.set_layer(self, LayerShell.Layer.OVERLAY)
@@ -128,12 +150,22 @@ class PetWindow(Gtk.ApplicationWindow):
         self.unavailable_buttons = set() if self.overlay_mode else {'terminal'}
         if sys.platform == 'darwin':
             self.unavailable_buttons.update(('music', 'inbox'))
+        elif WINDOWS:
+            # Neither has a Windows version yet: the inbox reads freedesktop notifications over D-Bus,
+            # and download tracking listens on a Unix datagram socket.
+            self.unavailable_buttons.update(('inbox', 'downloads'))
         self.position_file = POSITION_FILE.with_name('position-gtk.json' if self.overlay_mode else 'position-window.json')
         self._restore_position()
 
         self.fixed = Gtk.Fixed()
         self.places, self.motion, self.tweens = {}, {}, {}
-        if self.overlay_mode:
+        if WINDOWS:
+            # The window must keep the work area's size. Overlay children don't count towards
+            # a Gtk.Overlay's size, so content past an edge cannot grow it over the taskbar.
+            root = Gtk.Overlay()
+            root.add_overlay(self.fixed)
+            self.set_child(root)
+        elif self.overlay_mode:
             self.set_child(self.fixed)
         else:
             # Keep moving children out of the window's minimum size calculation.
@@ -306,7 +338,7 @@ class PetWindow(Gtk.ApplicationWindow):
         self.inbox = Inbox(self._inbox_changed)
         self.inbox_scroll = Gtk.ScrolledWindow(child=self.inbox, hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.stack.add_named(self.inbox_scroll, 'inbox')
-        self.inbox.enable(sys.platform != 'darwin' and 'inbox' in self.settings['toolbar'])
+        self.inbox.enable('inbox' in self.settings['toolbar'] and 'inbox' not in self.unavailable_buttons)
         self.download_notice = Gtk.Label(visible=False, can_target=False, max_width_chars=34,
                                          ellipsize=Pango.EllipsizeMode.MIDDLE, css_classes=['download-notice'])
         self.fixed.put(self.download_notice, 0, 0)
@@ -314,14 +346,14 @@ class PetWindow(Gtk.ApplicationWindow):
         self.downloads = Downloads(self.download_ring, self._downloads_changed)
         self.download_scroll = Gtk.ScrolledWindow(child=self.downloads, hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.stack.add_named(self.download_scroll, 'downloads')
-        self.downloads.enable('downloads' in self.settings['toolbar'], self.settings['downloadFolders'])
+        self.downloads.enable('downloads' in self.settings['toolbar'] and 'downloads' not in self.unavailable_buttons,
+                              self.settings['downloadFolders'])
         self.notes = NotesPanel(px)
         self.stack.add_named(self.notes, 'notes')
         self.terminal = None
         self.terminal_timer = None
-        terminal_error = Gtk.Label(label='Kitty could not open. Check that kitty and kitten are installed.',
-                                   wrap=True, css_classes=['empty'])
-        self.stack.add_named(terminal_error, 'terminal-error')
+        self.terminal_error = Gtk.Label(label=TERMINAL_ERROR, wrap=True, css_classes=['empty'])
+        self.stack.add_named(self.terminal_error, 'terminal-error')
         self.stack.add_named(self._build_composer(), 'chat')
         self.toast = Gtk.Label(css_classes=['toast'], wrap=True, visible=False, margin_top=6)
         self.panel.append(self.stack)
@@ -395,6 +427,9 @@ class PetWindow(Gtk.ApplicationWindow):
 
     # ---- geometry ------------------------------------------------------
     def _monitor(self):
+        if WINDOWS and self.overlay.monitor:
+            # The overlay follows a monitor that is removed or reconfigured.
+            return self.overlay.monitor
         if getattr(self, '_pinned_monitor', None):
             return self._pinned_monitor
         surface = self.get_surface()
@@ -406,9 +441,19 @@ class PetWindow(Gtk.ApplicationWindow):
             return self.fixed.get_width() or 560, self.fixed.get_height() or 620
         width, height = self.get_width(), self.get_height()
         if not width:
+            if WINDOWS:
+                return self.overlay.size
             geometry = self._monitor().get_geometry()
             width, height = geometry.width, geometry.height
         return width, height
+
+    def _bounds(self, monitor):
+        """The overlay's global logical x, y, width and height on monitor. The layer surface
+        covers the monitor; the Windows overlay covers its work area."""
+        if WINDOWS:
+            return self.overlay.logical_bounds(monitor)
+        g = monitor.get_geometry()
+        return g.x, g.y, g.width, g.height
 
     def _restore_position(self):
         try:
@@ -418,16 +463,19 @@ class PetWindow(Gtk.ApplicationWindow):
         monitors = self.get_display().get_monitors()
         for i in range(monitors.get_n_items()):
             monitor = monitors.get_item(i)
-            if self.overlay_mode and monitor.get_connector() == saved.get('monitor'):
-                LayerShell.set_monitor(self, monitor)
+            if self.overlay_mode and _monitor_key(monitor) == saved.get('monitor'):
+                if not WINDOWS:
+                    LayerShell.set_monitor(self, monitor)
                 self._pinned_monitor = monitor
+        if WINDOWS:
+            self.overlay.place(self._monitor())
         self.pet_x, self.pet_y = saved.get('x'), saved.get('y')
 
     def save_position(self):
         try:
             STATE_DIR.mkdir(parents=True, exist_ok=True)
             self.position_file.write_text(json.dumps(
-                {'monitor': self._monitor().get_connector(), 'x': round(self.pet_x), 'y': round(self.pet_y)}))
+                {'monitor': _monitor_key(self._monitor()), 'x': round(self.pet_x), 'y': round(self.pet_y)}))
         except OSError:
             pass
 
@@ -613,6 +661,9 @@ class PetWindow(Gtk.ApplicationWindow):
                 region.union(cairo.RectangleInt(int(bounds.get_x()), int(bounds.get_y()),
                                                 math.ceil(bounds.get_width()), math.ceil(bounds.get_height())))
         key = [(r.x, r.y, r.width, r.height) for r in map(region.get_rectangle, range(region.num_rectangles()))]
+        if WINDOWS:
+            # Other processes ignore GTK's Win32 input region; the overlay applies these rectangles itself.
+            self.overlay.rects = key
         if os.environ.get('ORBIT_DEBUG') and key != self._region_key:
             print('input region', key, flush=True)
         if force or key != self._region_key:
@@ -666,6 +717,9 @@ class PetWindow(Gtk.ApplicationWindow):
             if self.overlay_mode or action != 'app.hide':
                 menu.append(label, action)
         popover = Gtk.PopoverMenu.new_from_model(menu)
+        # Orbit's light text needs its own dark menu; the GTK theme's menu is light on Windows.
+        popover.set_has_arrow(False)
+        popover.add_css_class('orbit-menu')
         popover.set_parent(self.sprite)
         rect = Gdk.Rectangle()
         rect.x, rect.y, rect.width, rect.height = int(x), int(y), 1, 1
@@ -700,8 +754,9 @@ class PetWindow(Gtk.ApplicationWindow):
         if value['controls'] != self.settings['controls']:
             self.toolbar_pinned = value['controls']
         self.settings = value
-        self.inbox.enable(sys.platform != 'darwin' and 'inbox' in value['toolbar'])
-        self.downloads.enable('downloads' in value['toolbar'], value['downloadFolders'])
+        self.inbox.enable('inbox' in value['toolbar'] and 'inbox' not in self.unavailable_buttons)
+        self.downloads.enable('downloads' in value['toolbar'] and 'downloads' not in self.unavailable_buttons,
+                              value['downloadFolders'])
         if 'downloads' not in value['toolbar']:
             self._hide_download_notice()
         self.music.prefer(value['preferredPlayer'])
@@ -717,6 +772,17 @@ class PetWindow(Gtk.ApplicationWindow):
         self.update_sprite()
         self.update_controls()
         self.paint()
+
+    if WINDOWS:
+        def present(self):
+            # Gtk.Window.present() also activates the window, taking focus from the user's app.
+            self.set_visible(True)
+
+        def set_visible(self, visible):
+            if visible and not self.get_visible():
+                # GTK activates a window it shows; note which window to give the focus back to.
+                self.overlay.remember_foreground()
+            super().set_visible(visible)
 
     def show_settings(self):
         from .settings_window import SettingsWindow
@@ -887,7 +953,34 @@ class PetWindow(Gtk.ApplicationWindow):
             self.terminal.stdin.close()
             self.terminal = None
 
+    def _launch_terminal(self):
+        """Windows: open Windows Terminal in its own window beside the toolbar. Orbit keeps no
+        terminal state; later clicks add a tab to the same window."""
+        if self.panel_view:
+            # Switching to the terminal closes other panels, as on Linux.
+            self.open_panel(None)
+        self.toolbar_pinned = True
+        self.update_controls()
+        x, y = self.places[self.toolbar]
+        width, height = self.mini_usage.get_size_request()
+        scale = self.overlay.scale()
+        center, top = self.overlay.to_screen(x + (width + self.pin_width) / 2, y)
+        bar = {'x': center, 'y': top, 'height': round(height * scale), 'above': self.above}
+        size = tuple(round(self.settings[key] * UI * scale) for key in ('terminalWidth', 'terminalHeight'))
+        try:
+            from .terminal_windows import launch
+            self.overlay.allow_foreground()
+            ok, message = launch(bar, self.overlay.work(), size)
+        except Exception:  # A failed launch must not leave the button without feedback.
+            ok, message = False, None
+        if not ok:
+            self.terminal_error.set_label(message or TERMINAL_ERROR)
+            self.open_panel('terminal-error')
+        return False
+
     def open_panel(self, view):
+        if WINDOWS and view == 'terminal':
+            return self._launch_terminal()
         was = self.panel_view
         if was == 'terminal':
             self.close_terminal()
@@ -909,8 +1002,12 @@ class PetWindow(Gtk.ApplicationWindow):
             self.layout()
             self._open_terminal()
             view = None  # Kitty provides its own Wayland surface.
-        if self.overlay_mode:
-            keyboard = LayerShell.KeyboardMode.ON_DEMAND if view in ('chat', 'notes', 'usage', 'music', 'inbox') else LayerShell.KeyboardMode.NONE
+        typing = view in ('chat', 'notes', 'usage', 'music', 'inbox')
+        if WINDOWS:
+            # The click that opened the panel lets Orbit take the foreground for the fields it focuses.
+            self.overlay.set_focusable(typing, activate=view in ('chat', 'notes'))
+        elif self.overlay_mode:
+            keyboard = LayerShell.KeyboardMode.ON_DEMAND if typing else LayerShell.KeyboardMode.NONE
             LayerShell.set_keyboard_mode(self, keyboard)
         if view:
             self.panel.set_visible(True)
@@ -1323,19 +1420,34 @@ class PetWindow(Gtk.ApplicationWindow):
             monitor = monitors.get_item(i)
             g = monitor.get_geometry()
             if g.x <= x < g.x + g.width and g.y <= y < g.y + g.height and monitor != self._monitor():
-                # The overlay covers one monitor; move it (and the pet) to the cursor's monitor.
-                self.clear_fleas()
-                if self.panel_view == 'terminal' and not self.settings['pinPanels']:
-                    self.open_panel(None)
-                LayerShell.set_monitor(self, monitor)
-                self._pinned_monitor = monitor
-                pw, ph = self.pet_size()
-                self.pet_x, self.pet_y = min(x - g.x, g.width - pw), min(y - g.y, g.height - ph)
-                self.save_position()
-                GLib.timeout_add(100, lambda: self.layout() or False)
-                return True
-        geometry = self._monitor().get_geometry()
-        return self.add_flea(x - geometry.x, y - geometry.y)
+                left, top, _width, _height = self._bounds(monitor)
+                return self._move_to_monitor(monitor, x - left, y - top)
+        left, top, _width, _height = self._bounds(self._monitor())
+        return self.add_flea(x - left, y - top)
+
+    def summon_screen_point(self, x, y):
+        """Windows: summon() for a screen point from GetCursorPos, in this system DPI aware process."""
+        monitor = self.overlay.monitor_at(x, y)
+        if monitor is None or monitor == self._monitor():
+            return self.add_flea(*inside(self.overlay.window_point(x, y), self._area()))
+        return self._move_to_monitor(monitor, *self.overlay.window_point(x, y, monitor))
+
+    def _move_to_monitor(self, monitor, x, y):
+        """The overlay covers one monitor; move it and the pet to (x, y) on another one."""
+        self.clear_fleas()
+        if self.panel_view == 'terminal' and not self.settings['pinPanels']:
+            self.open_panel(None)
+        if WINDOWS:
+            self.overlay.place(monitor)
+        else:
+            LayerShell.set_monitor(self, monitor)
+        self._pinned_monitor = monitor
+        _left, _top, width, height = self._bounds(monitor)
+        pw, ph = self.pet_size()
+        self.pet_x, self.pet_y = min(x, width - pw), min(y, height - ph)
+        self.save_position()
+        GLib.timeout_add(100, lambda: self.layout() or False)
+        return True
 
     def reset_position(self):
         self.clear_fleas()
